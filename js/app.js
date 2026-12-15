@@ -72,11 +72,19 @@ const demo = (() => {
 /* ---------- kit base: o que cada peça faz ---------- */
 const KIT = {
   'Central SAFEBOAT': { img: 'central', id: 'central', curto: 'Central', faz: 'Recebe todos os sensores e fala pela rede celular, sem depender do Wi-Fi da marina.' },
-  'Sensor de fumaça': { img: 'fumaca', id: 'fumaca', curto: 'Fumaça', faz: 'Alerta imediato de fumaça na casa de máquinas, no app e no WhatsApp.' },
-  'Sensor de alagamento': { img: 'alagamento', id: 'alagamento', curto: 'Alagamento', faz: 'Avisa quando a água sobe no porão.' },
+  'Sensor de fumaça': { img: 'fumaca', id: 'fumaca', curto: 'Fumaça', faz: 'Vai no teto da casa de máquinas, porque a fumaça sobe. Alerta imediato no app e no WhatsApp.' },
+  'Sensor de alagamento': { img: 'alagamento', id: 'alagamento', curto: 'Alagamento', faz: 'Fica um palmo acima do fundo do porão e avisa quando a água sobe.' },
   'Sirene de alarme': { svg: 'img/eq/sirene.svg', id: 'sirene', curto: 'Sirene', faz: 'Soa a bordo quando um alarme dispara.' },
-  'T NMEA': { img: 'nmea', id: 'rede', curto: 'Leitor NMEA', faz: 'Lê rotação, temperatura, pressão e consumo direto da rede do motor.' },
-  'Conversor J1939-NMEA': { img: 'conversor', id: 'rede', curto: 'Conversor', faz: 'Traduz a rede CAN do motor e leva a telemetria pro app.' },
+  'T NMEA': { img: 'nmea', id: 'nmea', curto: 'Leitor NMEA', faz: 'Vai na rede NMEA do barco e manda rotação, temperatura, pressão e consumo sem fio pra central.' },
+  'Conversor J1939-NMEA': { img: 'conversor', id: 'conversor', curto: 'Conversor', faz: 'Vai no conector J1939 do motor e manda a telemetria sem fio pra central.' },
+};
+
+/* sem equipamento novo: o que a própria central já lê no barco */
+const MONITORA = {
+  energia: { foco: 'energia', nome: 'Baterias e chave geral', faz: 'A central lê a tensão de todos os bancos de bateria e avisa se a chave geral está ligada.' },
+  bomba: { foco: 'porao', nome: 'Bomba de porão', faz: 'A central fica ligada à bomba de porão e mostra cada acionamento no app.' },
+  ambiente: { foco: 'central', nome: 'Temperatura e umidade', faz: 'A própria central mede a temperatura e a umidade da casa de máquinas, 24 horas por dia.' },
+  gps: { foco: 'gps', nome: 'Posição por GPS', faz: 'A antena leva o GPS e o sinal de celular da central. Você vê a posição do barco em tempo real, com alarme de âncora.' },
 };
 
 /* ---------- opcionais: todos na mesma tela ---------- */
@@ -127,9 +135,15 @@ const txtPreco = ([uma, mes]) => `<b>+ ${fmt(uma)}</b>` + (mes ? ` e ${fmt(mes)}
 let perto = null, focoT = 0;
 function verPeca(id) {
   perto = id; barco?.previa(id); clearTimeout(focoT);
-  $$('#planoKit button').forEach((b) => { const on = b.dataset.peca === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-  const k = id && Object.values(KIT).find((v) => v.id === id && (id !== 'rede' || (v.img === 'conversor') === (st.rede === 'can')));
+  $$('#planoKit [data-peca]').forEach((b) => { const on = b.dataset.peca === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  marcarMonitora(null);
+  const k = id && Object.values(KIT).find((v) => v.id === id);
   const f = $('#kitFaz'); f.textContent = k ? k.faz : ''; f.hidden = !k;
+}
+function marcarMonitora(id) { $$('#planoKit [data-ver]').forEach((b) => { const on = b.dataset.ver === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); }
+function verMonitora(id) {
+  verPeca(null); if (!id) { barco?.focar(focoAtual()); return; }
+  marcarMonitora(id); const f = $('#kitFaz'); f.textContent = MONITORA[id].faz; f.hidden = false; focarUmPouco(MONITORA[id].foco);
 }
 function focarUmPouco(f) { if (!barco) return; barco.focar(f); clearTimeout(focoT); focoT = setTimeout(() => { if (tela() === 'montar') barco.focar('maquinas'); }, 6500); }
 
@@ -203,8 +217,9 @@ function render() {
     $('#planoNome').textContent = PR.MOTORES[st.motor].plano;
     if (kitPintado !== st.rede) {
       kitPintado = st.rede;
-      $('#planoKit').innerHTML = '<div class="kit-fila">' + contarKit(PR.REDES[st.rede].kit).map(([n]) => { const k = KIT[n]; return `<button type="button" data-peca="${k.id}" aria-pressed="false"><img src="${k.svg || `img/mini/${k.img}.webp`}" alt="" width="64" height="64"><span>${k.curto}</span></button>`; }).join('') + '</div><p class="kit-faz" id="kitFaz" aria-live="polite" hidden></p>';
-      $$('#planoKit button').forEach((b) => b.addEventListener('click', () => { $$('#extras .extra-det').forEach((d) => { d.open = false; }); verPeca(perto === b.dataset.peca ? null : b.dataset.peca); }));
+      $('#planoKit').innerHTML = '<div class="kit-fila">' + contarKit(PR.REDES[st.rede].kit).map(([n]) => { const k = KIT[n]; return `<button type="button" data-peca="${k.id}" aria-pressed="false"><img src="${k.svg || `img/mini/${k.img}.webp`}" alt="" width="64" height="64"><span>${k.curto}</span></button>`; }).join('') + '</div><div class="monitora"><span>A central também monitora</span>' + Object.entries(MONITORA).map(([id, m]) => `<button type="button" data-ver="${id}" aria-pressed="false">${m.nome}</button>`).join('') + '</div><p class="kit-faz" id="kitFaz" aria-live="polite" hidden></p>';
+      $$('#planoKit [data-ver]').forEach((b) => b.addEventListener('click', () => { $$('#extras .extra-det').forEach((d) => { d.open = false; }); verMonitora(b.classList.contains('on') ? null : b.dataset.ver); }));
+      $$('#planoKit [data-peca]').forEach((b) => b.addEventListener('click', () => { $$('#extras .extra-det').forEach((d) => { d.open = false; }); verPeca(perto === b.dataset.peca ? null : b.dataset.peca); }));
     }
   }
   $$('#extras .extra').forEach((el) => {

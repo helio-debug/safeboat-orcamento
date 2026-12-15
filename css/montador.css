@@ -90,6 +90,12 @@ html.quiz-aberto, html.quiz-aberto body { overflow: hidden; }
 .kit-fila span { font-size: 13px; line-height: 1.2; color: #D6DCE6; text-align: center; white-space: nowrap; }
 .kit-faz { margin: 12px 0 0; font-size: 15px; line-height: 1.4; color: #D6DCE6; animation: surge .3s ease both; }
 
+.monitora { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.monitora span { flex-basis: 100%; font-size: 15px; color: #B9C3D3; }
+.monitora button { min-height: 42px; padding: 0 15px; border: 1.5px solid rgba(152,163,190,.35); border-radius: 999px; background: none; font-size: 14.5px; transition: border-color .2s, background .2s; }
+.monitora button:hover { background: rgba(244,247,248,.08); }
+.monitora button.on { border-color: var(--verde); background: rgba(172,221,139,.12); }
+
 /* opcionais */
 .extra { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 0 14px; padding: 12px; }
 .extra.on { border-color: var(--verde); background: rgba(172,221,139,.1); }

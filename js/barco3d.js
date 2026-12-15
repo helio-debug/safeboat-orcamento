@@ -1,11 +1,13 @@
 /* SAFEBOAT · barco 3D da LP.
+   Mesma cena do montador de safeboat.tech/contratar.html. A posição de cada peça segue
+   o roteiro do vídeo de instalação.
    Casco paramétrico (mesmo do "SafeBoat Explicado") com acabamento de lancha de verdade.
    O costado e o convés se abrem mostrando a casa de máquinas, e cada equipamento
    aparece grande na frente da câmera, voa até o lugar dele e se liga à central. */
 import * as THREE from 'three';
 import { Oficina, criarEquipamentos } from './equipamentos.js';
 
-const VERDE = '#ACDD8B';
+let VERDE = '#ACDD8B';   // cor dos sinais; trocada por criarBarco(..., { cor })
 const PARADO = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const V3 = (a) => new THREE.Vector3(...a);
 const lim = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -154,7 +156,22 @@ function construirBarco(grupo) {
   for (const x of [-4.78, -3.94]) { p.caixa([0.74, 0.44, 0.46], [x, 0.86, -0.72], mBat, 0.04).caixa([0.76, 0.08, 0.48], [x, 1.1, -0.72], mTampa, 0.025); p.cil(0.045, 0.05, 0.09, [x - 0.24, 1.17, -0.6], mCob).cil(0.045, 0.05, 0.09, [x + 0.24, 1.17, -0.6], mVerm); }
   p.tubo([[-4.54, 1.2, -0.6], [-4.36, 1.3, -0.58], [-4.18, 1.2, -0.6]], 0.026, mVerm, 16);
   p.cil(0.15, 0.17, 0.24, [-2.75, 0.33, 0.32], mBomba).cil(0.18, 0.19, 0.06, [-2.75, 0.23, 0.32], mTampa).cil(0.1, 0.12, 0.08, [-2.75, 0.48, 0.32], mTampa).tubo([[-2.62, 0.34, 0.32], [-2.4, 0.36, 0.2], [-2.35, 0.6, -0.5], [-2.4, 0.8, -1.05]], 0.04, mTampa, 30);
+  /* o que já existe no barco e o roteiro de instalação usa como referência */
+  const mCx = std('#DCE1E6', 0.5), mEscuro = std('#1B2127', 0.6);
+  p.caixa([0.5, 0.5, 0.14], [-3.25, 1.2, -1.2], mCx, 0.04).caixa([0.4, 0.07, 0.02], [-3.25, 1.02, -1.125], mEscuro, 0.008);   // carregador de baterias
+  for (let i = 0; i < 4; i++) p.caixa([0.34, 0.016, 0.02], [-3.25, 1.24 + i * 0.05, -1.127], mEscuro, 0.005);
+  p.caixa([0.24, 0.24, 0.1], [-3.25, 1.63, -1.22], mEscuro, 0.03).cil(0.075, 0.085, 0.05, [-3.25, 1.63, -1.15], mVerm, [Math.PI / 2, 0, 0]).caixa([0.035, 0.15, 0.04], [-3.25, 1.63, -1.115], mVerm, 0.012);   // chave geral
+  p.tubo([[-3.25, 1.52, -1.2], [-3.25, 1.44, -1.2]], 0.024, mVerm, 6);
+  p.tubo([[-3.38, 0.96, -1.16], [-3.46, 0.84, -1.08], [-3.52, 1.02, -0.8], [-3.6, 1.24, -0.62], [-3.7, 1.2, -0.6]], 0.02, mVerm, 30).tubo([[-3.43, 0.96, -1.16], [-3.52, 0.82, -1.08], [-3.57, 1.06, -0.86], [-3.8, 1.27, -0.74], [-4.18, 1.2, -0.62]], 0.02, mEscuro, 34);
+  p.caixa([0.56, 0.4, 0.05], [-4.98, 1.5, -1.42], mVau, 0.02); for (let i = 0; i < 5; i++) p.caixa([0.46, 0.035, 0.06], [-4.98, 1.37 + i * 0.065, -1.395], mEscuro, 0.008, [0.5, 0, 0]);   // entrada de ar
+  p.caixa([0.5, 0.12, 0.3], [-3.5, 0.36, 0.34], std('#4C5862', 0.9), 0.015);   // apoio do sensor de alagamento, um palmo acima do fundo
   grupo.add(p.grupo());
+
+  /* rede NMEA do barco: só aparece em quem tem */
+  const n = new Oficina(), mRede = std('#23292F', 0.6), mT = std('#3A4652', 0.5);
+  n.tubo([[-1.98, 1.24, -1.22], [-0.6, 1.25, -1.22], [0.8, 1.24, -1.2]], 0.022, mRede, 30);
+  for (const x of [-1.72, -0.9, -0.1, 0.6]) n.caixa([0.17, 0.075, 0.075], [x, 1.245, -1.22], mT, 0.02).cil(0.03, 0.03, 0.08, [x, 1.3, -1.22], mT, undefined, 14);
+  const redeNmea = n.grupo(); redeNmea.visible = false; grupo.add(redeNmea); grupo.userData.redeNmea = redeNmea;
 }
 
 /* motor diesel marítimo com reversora, eixo, hélice e leme (frente do motor em +x) */
@@ -217,11 +234,11 @@ function lugar(id, i, st) {
   const noMotor = (k, x, y, z) => [x * eM - 0.12, y * eM + (dois ? 0.1 : 0), z * eM + zM(k)];
   switch (id) {
     case 'central': return { p: CENTRAL, r: [0, 0, 0], e: 0.66 };
-    case 'fumaca': return { p: [-3.45, 1.6, -1.22], r: [0.18, 0, 0], e: 0.42, cabo: [[-3.4, 1.42, -1.25], [-3.2, 1.1, -1.2], [-2.8, 1.0, -1.18]] };
-    case 'sirene': return { p: [-4.75, 1.56, -1.2], r: [0.1, 0, 0], e: 0.34, cabo: [[-4.6, 1.42, -1.26], [-3.6, 1.12, -1.2], [-2.9, 0.98, -1.16]] };
-    case 'alagamento': return { p: [-3.45, 0.22, 0.34], r: [0, -0.35, 0], e: 0.62, cabo: [[-3.8, 0.4, 0.2], [-3.7, 0.5, -0.5], [-3.1, 0.75, -1.02], [-2.7, 0.95, -1.12]] };
-    case 'rede': return { p: [-1.72, 1.48, -1.26], r: [0, 0, 0], e: 0.44, cabo: [[-1.74, 1.15, -1.26], [-2.0, 1.0, -1.2], [-2.35, 1.0, -1.16]] };
-    case 'bateria': return { p: [-3.94, 1.36, -0.66], r: [-0.28, 0.1, 0], e: 0.46, cabo: [[-3.9, 1.2, -0.95], [-3.4, 0.95, -1.12], [-2.8, 0.94, -1.14]] };
+    case 'fumaca': return { p: [-3.8, 1.78, -0.44], r: [1.08, 0, 0], e: 0.42, cabo: [[-3.8, 1.82, -0.6], [-3.74, 1.8, -1.1], [-3.5, 1.78, -1.4], [-2.96, 1.66, -1.32], [-2.92, 1.1, -1.2]] };   // no teto: a fumaça sobe
+    case 'sirene': return { p: [-4.04, 1.29, -1.2], r: [0.1, 0, 0], e: 0.34, cabo: [[-3.95, 1.16, -1.28], [-3.8, 0.84, -1.15], [-2.85, 0.82, -1.14]] };   // perto da entrada de ar
+    case 'alagamento': return { p: [-3.45, 0.42, 0.34], r: [0, -0.35, 0], e: 0.62, cabo: [[-3.8, 0.6, 0.2], [-3.7, 0.62, -0.5], [-3.1, 0.75, -1.02], [-2.7, 0.95, -1.12]] };
+    case 'rede': return st.rede === 'can' ? { p: noMotor(0, -0.2, 1.62, 0), r: [-0.1, 0.1, 0], e: 0.42 * eM } : { p: [-1.72, 1.52, -1.22], r: [0, 0, 0], e: 0.44 };   // no motor (J1939) ou na rede NMEA; fala sem fio com o receptor
+    case 'bateria': return { p: [-3.94, 1.36, -0.66], r: [-0.28, 0.1, 0], e: 0.46, cabo: [[-3.84, 1.2, -0.98], [-3.6, 0.8, -1.08], [-2.85, 0.8, -1.13]] };
     case 'vib': {
       const k = dois ? (i < 2 ? i : 0) : 0, extra = dois ? i === 2 : i > 0;
       return { p: extra ? noMotor(k, i === 2 && !dois ? 0.2 : 0.72, 1.35, 0) : noMotor(k, -1.36, 0.97, 0), r: [0, 0.35, 0], e: 0.36 };
@@ -237,7 +254,7 @@ function lugar(id, i, st) {
 }
 /* o cabo corre encostado no forro, nunca atrás dele */
 const naParede = ([x, y, z]) => [x, y, Math.max(z, -(wAt(x, lim(y / Dh(x), 0.02)) - 0.15))];
-const NOMES = { central: 'Central', fumaca: 'Fumaça', sirene: 'Sirene', alagamento: 'Alagamento', rede: 'Leitor NMEA', bateria: 'Consumo de bateria', vib: 'VIB', termica: 'Câmera térmica', camera: 'Câmera ao vivo' };
+const NOMES = { central: 'Central', fumaca: 'Fumaça', sirene: 'Sirene', alagamento: 'Alagamento', rede: 'Leitor NMEA', bateria: 'Consumo de bateria', vib: 'VIB', termica: 'Câmera térmica', camera: 'Câmera ao vivo', bomba: 'Bomba de porão', ambiente: 'Temperatura e umidade', gps: 'Antena de GPS', baterias: 'Baterias', chave: 'Chave geral', receptor: 'Receptor sem fio' };
 const MAX = { central: 1, fumaca: 1, sirene: 1, alagamento: 1, rede: 1, bateria: 1, vib: 3, termica: 6, camera: 4 };
 /* pose de apresentação: inclinação e tamanho relativo quando a peça está em destaque */
 const POSE = { vib: { x: 0.62, dy: -0.5 }, termica: { x: -0.12, dy: 0.42, dz: -0.3, g: 0.95 }, camera: { x: 0.12, dy: 0.36, y: -0.5 }, alagamento: { x: 0.45, dy: -0.2, g: 0.95 }, fumaca: { x: 0.1 }, central: { x: 0.08, dy: 0.05 } };
@@ -253,10 +270,13 @@ const QUADROS = {
   termica: { a: [-0.55, 1.2, -0.3], l: 1.95, h: 1.15, th: 0.2, ph: 1.4 },
   bateria: { a: [-4.0, 1.1, -0.6], l: 1.4, h: 0.9, th: 0.16, ph: 1.22 },
   porao: { a: [-3.2, 0.7, 0], l: 1.5, h: 0.95, th: 0.12, ph: 1.16 },
+  gps: { a: [-3.95, 1.5, -1.1], l: 1.9, h: 1.0, th: 0.1, ph: 1.4 },
+  energia: { a: [-3.5, 1.15, -0.9], l: 1.75, h: 1.0, th: 0.12, ph: 1.32 },
   camera: { a: [-0.1, 3.0, 0.2], l: 3.1, h: 1.7, th: -0.28, ph: 1.4 },
 };
 
-export function criarBarco(canvas, rotulosEl) {
+export function criarBarco(canvas, rotulosEl, { cor = VERDE, traduz = (t) => t } = {}) {
+  VERDE = cor;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0, 0); renderer.autoClear = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
@@ -311,6 +331,46 @@ export function criarBarco(canvas, rotulosEl) {
   const st = { aberto: false, rede: 'nenhuma', motores: 1, kit: false, bateria: false, vibs: 0, terms: 0, cams: 0 };
   let previa = null, foco = 'fora', agoraS = 0, mEntra2 = 0, camIdx = {};
 
+  /* o que a central monitora sem equipamento novo: a bomba de porão do próprio barco (por cabo)
+     e a temperatura e a umidade, medidas na própria central */
+  const pontos = [
+    { id: 'bomba', p: [-2.75, 0.52, 0.32], cabo: [[-2.75, 0.5, 0.32], [-2.86, 0.66, 0.12], [-2.84, 0.72, -0.5], [-2.66, 0.84, -1.05]] },
+    { id: 'ambiente', p: [-2.2, 1.24, -1.1] },
+    /* GPS e celular: perto de uma saída de ar, fora de caixa metálica */
+    { id: 'gps', p: [-4.46, 1.58, -1.24], cabo: [[-4.24, 1.58, -1.26], [-4.1, 1.7, -1.34], [-3.6, 1.74, -1.36], [-3.0, 1.6, -1.3], [-2.94, 1.1, -1.2]] },
+    /* tensão dos bancos lida na saída do carregador; o fio verde vai depois da chave geral */
+    { id: 'baterias', p: [-4.36, 1.2, -0.6], cabo: [[-3.2, 0.96, -1.14], [-3.1, 0.86, -1.1], [-2.8, 0.88, -1.12]], rotulo: () => !st.bateria },
+    { id: 'chave', p: [-3.25, 1.68, -1.12], cabo: [[-3.13, 1.63, -1.2], [-2.99, 1.5, -1.2], [-2.96, 1.14, -1.18]] },
+    /* receptor sem fio plugado na entrada NMEA da central */
+    { id: 'receptor', p: [-2.24, 0.82, -1.06], cabo: [[-2.24, 0.96, -1.08], [-2.3, 1.02, -1.12]], fim: [-2.37, 1.08, -1.18], se: () => st.rede === 'nmea' || st.rede === 'can' },
+  ].map((o) => { const g = new THREE.Object3D(); g.position.set(...o.p); barco.add(g); return { ...o, i: 0, g, fase: 'fora', desde: -9, alvo: { e: o.id === 'gps' ? 0.4 : 0 }, fio: null }; });
+  {
+    const a = new Oficina(), preto = new THREE.MeshStandardMaterial({ color: '#202327', roughness: 0.45 });
+    a.caixa([0.34, 0.075, 0.13], [0, 0, 0], preto, 0.03).cil(0.026, 0.026, 0.07, [0.2, 0, 0], M.aco, [0, 0, Math.PI / 2], 14);
+    pontos.find((o) => o.id === 'gps').g.add(a.grupo());
+    const r = peca('nmea'); r.scale.setScalar(0.32); pontos.find((o) => o.id === 'receptor').g.add(r);
+    for (const o of pontos) o.g.visible = false;
+  }
+  function passoPontos(dt) {
+    const base = vagas.some((v) => v.id === 'central' && v.on && v.fase === 'posta');
+    for (const o of pontos) {
+      const ok = base && (!o.se || o.se());
+      if (ok && o.fase === 'fora') {
+        o.fase = 'posta'; o.desde = agoraS; o.g.visible = true;
+        if (o.cabo) {
+          o.fio ||= mkCabo(); const c = new THREE.CatmullRomCurve3([...o.cabo, o.fim || NA_CENTRAL].map(naParede).map(V3), false, 'centripetal');
+          o.fio.geometry.dispose(); o.fio.geometry = new THREE.TubeGeometry(c, 60, 0.017, 7); o.fio.userData.u.uCresce.value = 0; o.fio.visible = true;
+          if (o.id === 'bomba' || o.id === 'gps') { o.g.getWorldPosition(vt); anel(vt, 0.32); }
+        }
+      } else if (!ok && o.fase !== 'fora') { o.fase = 'fora'; o.g.visible = false; if (o.fio) o.fio.visible = false; }
+      if (o.fase !== 'posta') continue;
+      if (o.fio) { const u = o.fio.userData.u.uCresce; u.value = Math.min(1, u.value + dt * 1.6); }
+      /* pulso no ponto que está sendo mostrado de perto */
+      const mostra = (o.id === 'bomba' && foco === 'porao') || (o.id === 'ambiente' && foco === 'central') || (o.id === 'gps' && foco === 'gps');
+      if (mostra && Math.floor(agoraS / 1.5) !== Math.floor((agoraS - dt) / 1.5)) { if (o.id === 'ambiente') vt.set(...CENTRAL).applyMatrix4(barco.matrixWorld); else o.g.getWorldPosition(vt); anel(vt, o.id === 'ambiente' ? 0.55 : 0.32); }
+    }
+  }
+
   function pose(v) {
     const l = lugar(v.id, v.i, st); v.alvo = { p: V3(l.p), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...l.r, 'YXZ')), e: l.e }; return l;
   }
@@ -321,7 +381,7 @@ export function criarBarco(canvas, rotulosEl) {
       v.cabo ||= mkCabo(); const c = new THREE.CatmullRomCurve3([...l.cabo, NA_CENTRAL].map(naParede).map(V3), false, 'centripetal');
       v.cabo.geometry.dispose(); v.cabo.geometry = new THREE.TubeGeometry(c, 60, 0.017, 7); v.cabo.userData.u.uCresce.value = 0; v.cabo.visible = true;
     } else {
-      v.arco ||= mkArco(); const a = V3(l.p).add(new THREE.Vector3(0, v.id === 'vib' ? 0.36 : -0.12, 0)), b = V3(CENTRAL).add(new THREE.Vector3(0, 0.1, 0.12)), m = a.clone().lerp(b, 0.5); m.y = Math.max(a.y, b.y) + (v.id === 'camera' ? 0.1 : 0.25); m.z += 0.25;
+      v.arco ||= mkArco(); const a = V3(l.p).add(new THREE.Vector3(0, v.id === 'vib' ? 0.36 : -0.12, 0)), b = v.id === 'rede' ? V3([-2.24, 0.9, -0.98]) : V3(CENTRAL).add(new THREE.Vector3(0, 0.1, 0.12)), m = a.clone().lerp(b, 0.5); m.y = Math.max(a.y, b.y) + (v.id === 'camera' ? 0.1 : 0.25); m.z += 0.25;
       v.curva = new THREE.QuadraticBezierCurve3(a, m, b); v.arco.visible = true;
     }
   }
@@ -338,26 +398,27 @@ export function criarBarco(canvas, rotulosEl) {
     const novas = vagas.filter((v) => !v.on && v.i < q[v.id]).length; let n = 0;
     for (const v of vagas) {
       const on = v.i < q[v.id];
-      if (v.id === 'rede') { v.g.children[0].visible = st.rede !== 'can'; v.g.children[1].visible = st.rede === 'can'; }
+      if (v.id === 'rede') { barco.userData.redeNmea.visible = st.rede === 'nmea'; v.g.children[0].visible = st.rede !== 'can'; v.g.children[1].visible = st.rede === 'can'; }
       if (on && !v.on) ligar(v, true, n++, novas); else ligar(v, on, 0);
     }
   }
 
   /* ---------- rótulos ---------- */
-  const rot = vagas.map((v) => { const el = document.createElement('div'); el.className = 'rot'; el.innerHTML = '<i></i><span></span>'; rotulosEl.appendChild(el); return { v, el, txt: el.querySelector('span') }; });
-  const MOSTRA = { maquinas: ['central', 'fumaca', 'alagamento', 'rede', 'bateria', 'vib', 'termica', 'sirene'], central: ['central', 'fumaca', 'rede'], vib: ['vib'], motor: ['vib'], termica: ['termica'], bateria: ['bateria'], porao: ['alagamento'], camera: ['camera'], tudo: ['central', 'vib', 'termica', 'camera'] };
+  /* quem vem primeiro ganha o espaço quando dois rótulos se encostam */
+  const rot = [vagas[0], ...pontos, ...vagas.slice(1)].map((v) => { const el = document.createElement('div'); el.className = 'rot'; el.innerHTML = '<i></i><span></span>'; rotulosEl.appendChild(el); return { v, el, txt: el.querySelector('span') }; });
+  const MOSTRA = { maquinas: ['central', 'bomba', 'ambiente', 'gps', 'baterias', 'chave', 'fumaca', 'alagamento', 'rede', 'bateria', 'vib', 'termica', 'sirene'], central: ['central', 'ambiente', 'fumaca', 'rede'], vib: ['vib'], motor: ['vib'], termica: ['termica'], bateria: ['bateria'], porao: ['bomba', 'alagamento'], gps: ['gps', 'central'], energia: ['baterias', 'chave', 'central'], camera: ['camera'], tudo: ['central', 'vib', 'termica', 'camera'] };
   const vt = new THREE.Vector3();
   function posRotulos() {
     const lista = MOSTRA[foco] || [], postos = [];
     for (const r of rot) {
-      const v = r.v; let ver = !previa && v.fase === 'posta' && (agoraS - v.desde < 2.4 || (lista.includes(v.id) && v.i === 0));
+      const v = r.v; let ver = !previa && (!v.rotulo || v.rotulo()) && v.fase === 'posta' && (agoraS - v.desde < 2.4 || (lista.includes(v.id) && v.i === 0));
       if (ver) {
         v.g.getWorldPosition(vt); if (v.id === 'vib') vt.y += 0.36; else if (v.id === 'termica' || v.id === 'camera') vt.y -= 0.1; else vt.y += v.alvo.e * 0.45;
         vt.project(camera); const x = (vt.x * 0.5 + 0.5) * w, y = (-vt.y * 0.5 + 0.5) * h;
-        const lg = (NOMES[v.id].length * 7 + 26), esq = x + lg + 14 > w;
+        const lg = (r.txt.offsetWidth || NOMES[v.id].length * 7) + 16, esq = x + lg + 14 > w;
         const cx = esq ? x - lg : x, choca = postos.some((p) => Math.abs(p.y - y) < 26 && cx < p.x + p.l && cx + lg > p.x);
         if (x < 6 || x > w - 6 || y < 34 || y > h - 6 || choca) ver = false;
-        else { postos.push({ x: cx, y, l: lg }); r.el.classList.toggle('esq', esq); r.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; const n = vagas.filter((o) => o.id === v.id && o.on).length; const t = (v.id === 'rede' && st.rede === 'can' ? 'Conversor J1939' : NOMES[v.id]) + (n > 1 && !(agoraS - v.desde < 2.4 && v.i) ? ' ×' + n : ''); if (r.txt.textContent !== t) r.txt.textContent = t; }
+        else { postos.push({ x: cx, y, l: lg }); r.el.classList.toggle('esq', esq); r.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; const n = vagas.filter((o) => o.id === v.id && o.on).length; const t = traduz(v.id === 'rede' && st.rede === 'can' ? 'Conversor J1939' : NOMES[v.id]) + (n > 1 && !(agoraS - v.desde < 2.4 && v.i) ? ' ×' + n : ''); if (r.txt.textContent !== t) r.txt.textContent = t; }
       }
       r.el.classList.toggle('on', ver);
     }
@@ -427,8 +488,9 @@ export function criarBarco(canvas, rotulosEl) {
     mEntra2 += ((st.motores === 2 ? 1 : 0) - mEntra2) * (1 - Math.exp(-5 * dt));
     motores.forEach((m, i) => { const s = mix(1, 0.74, mEntra2); m.scale.setScalar(i ? 0.74 : s); m.position.set(-0.12, mix(0, 0.1, mEntra2), i ? mix(-2.0, -0.6, mEntra2) : mix(0, 0.6, mEntra2)); m.visible = i === 0 || mEntra2 > 0.06; m.userData.helice.rotation.x += dt * 1.6; });
     uTermo.value += ((foco === 'termica' && vagas.some((v) => v.id === 'termica' && v.fase === 'posta') ? 1 : 0) - uTermo.value) * (1 - Math.exp(-3 * dt));
-    M.domo.emissiveIntensity = 0.35 + 0.35 * Math.max(0, Math.sin(agoraS * 2.2)); M.led.color.set(VERDE).multiplyScalar(0.8 + 0.5 * Math.abs(Math.sin(agoraS * 2)));
+    M.domo.emissiveIntensity = 0.35 + 0.35 * Math.max(0, Math.sin(agoraS * 2.2)); M.led.color.set('#3F97FF').multiplyScalar(0.8 + 0.5 * Math.abs(Math.sin(agoraS * 2)));
 
+    passoPontos(dt);
     let emDestaque = 0;
     for (const v of vagas) {
       if (v.fase === 'fora') continue;
@@ -453,7 +515,7 @@ export function criarBarco(canvas, rotulosEl) {
       } else if (v.fase === 'saindo') { const k = 1 - sai(v.t / 0.28); v.g.scale.setScalar(Math.max(0.001, (v.alvo?.e || 1) * k)); if (v.t > 0.28) { v.fase = 'fora'; v.g.visible = false; } }
     }
     /* prévia: a peça fica girando até o cliente decidir */
-    if (previa && previa !== vitId) { if (vitId) vitrine[vitId].visible = false; vitId = previa; vitrine[vitId] ||= (() => { const g = peca(vitId === 'rede' ? 'nmea' : vitId); barco.add(g); camada(g, 1); return g; })(); vitrine[vitId].visible = true; giroPrevia = -0.5; vitA = Math.min(vitA, 0.2); }
+    if (previa && previa !== vitId) { if (vitId) vitrine[vitId].visible = false; vitId = previa; vitrine[vitId] ||= (() => { const g = peca(vitId); barco.add(g); camada(g, 1); return g; })(); vitrine[vitId].visible = true; giroPrevia = -0.5; vitA = Math.min(vitA, 0.2); }
     vitA += ((previa ? 1 : 0) - vitA) * (1 - Math.exp(-(previa ? 7 : 12) * dt));
     if (vitId) { if (!pega) giroPrevia += dt * 0.55 * (PARADO ? 0 : 1); const g = vitrine[vitId]; if (vitA < 0.03 && !previa) { g.visible = false; vitId = null; } else { poseDestaque(vitId, Math.sin(giroPrevia) * 0.75, D); aplicar(g, D.p, D.q, D.e * vitA); emDestaque = Math.max(emDestaque, vitA); } }
     destaqueA += (emDestaque - destaqueA) * (1 - Math.exp(-12 * dt)); veu.material.opacity = destaqueA * 0.66; halo.material.opacity = destaqueA * 0.62;

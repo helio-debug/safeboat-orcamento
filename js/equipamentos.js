@@ -73,7 +73,7 @@ export function criarEquipamentos() {
       o.cil(0.055, 0.055, 0.07, [-0.28, -0.5, 0], M.borracha).cil(0.04, 0.045, 0.07, [-0.28, -0.56, 0], M.borracha);
       o.cil(0.1, 0.1, 0.03, [0, -0.485, 0], M.borracha).cil(0.092, 0.084, 0.07, [0, -0.53, 0], M.azul, undefined, 18);
       o.cil(0.058, 0.058, 0.13, [0.27, -0.53, 0], M.borracha); for (let i = 0; i < 4; i++) o.cil(0.064, 0.064, 0.01, [0.27, -0.5 - i * 0.025, 0], M.abs2);
-      o.por(new THREE.SphereGeometry(0.02, 14, 10), M.led, [-0.28, 0.28, 0.157]);
+      o.por(new THREE.SphereGeometry(0.028, 14, 10), M.led, [-0.28, 0.28, 0.157]);
       const g = o.grupo();
       dec(g, 0.62, 0.62, adesivo(640, 640, (c, e, l) => { if (e) c.drawImage(e, 215, 120, 210, 210); if (l) c.drawImage(l, 150, 0, 611, 127, 60, 365, 520, 108); }), [0, -0.02, 0.1575]);
       return g;
