@@ -24,7 +24,9 @@ window.CONFIG = {
 <meta property="og:image" content="img/og.jpg">
 <link rel="icon" href="img/safeboat-emblema-branco.svg">
 <link rel="preload" href="fonts/InstrumentSans-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" href="img/poster-barco.webp">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/montador.css">
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
 </script>
@@ -35,29 +37,33 @@ window.CONFIG = {
 
 <header class="topo">
   <a class="topo-logo" href="#inicio" aria-label="SafeBoat"><img src="img/safeboat-logo-branco.svg" alt="SafeBoat" width="150" height="28"></a>
-  <nav class="topo-acoes"><a class="topo-orc so-desk" href="#montar" data-orc="topo">Fazer orçamento</a><a class="topo-zap" data-zap="topo" href="#" target="_blank" rel="noopener"><span class="so-desk">Falar com </span>especialista</a></nav>
+  <nav class="topo-acoes"><a class="topo-orc so-desk" href="#montar" data-orc="topo">Fazer orçamento</a><a class="topo-zap" data-zap="topo" href="#" target="_blank" rel="noopener"><span class="so-desk">Falar com especialista</span><span class="so-cel">WhatsApp</span></a></nav>
 </header>
 
 <main>
 <!-- ============ HERO ============ -->
 <section class="hero" id="inicio">
   <div class="hero-txt">
-    <p class="rotulo"><span class="ponto"></span>Monitoramento preditivo 24h</p>
     <h1>Você navega.<br><span class="h1-2">O SAFEBOAT AI cuida do resto.</span></h1>
-    <p class="hero-sub">Bateria, porão, motores e casa de máquinas monitorados 24 horas. O SAFEBOAT avisa antes de estragar o seu fim de semana e antes de virar prejuízo, no app e no WhatsApp.</p>
+    <p class="hero-sub">Bateria, porão, motores e casa de máquinas monitorados 24 horas. O SAFEBOAT avisa antes de virar prejuízo, no app e no WhatsApp.</p>
     <div class="hero-acoes">
-      <a class="btn btn-verde" href="#montar" data-orc="hero">Fazer meu orçamento</a>
-      <a class="btn btn-linha" href="#tecnologia">Ver como funciona</a>
+      <a class="btn btn-verde" href="#montar" data-orc="hero" id="ctaHero">Montar meu orçamento</a>
+      <span class="hero-micro">Leva 1 minuto. O preço aparece na hora.</span>
     </div>
-    <ul class="hero-fatos">
-      <li><b>Comodato</b><span>o equipamento é da SafeBoat</span></li>
-      <li><b>~4 h</b><span>de instalação, sem furar o casco</span></li>
-      <li><b>24 h</b><span>de alertas no app e na IA do WhatsApp</span></li>
-    </ul>
   </div>
-  <figure class="hero-foto">
-    <img src="img/site/hero-banner.jpg" alt="Lancha vista de cima com os sensores SafeBoat ligados à central" loading="eager">
-  </figure>
+  <div class="hero-cena" id="heroCena">
+    <div class="cena" id="cena">
+      <img class="cena-poster" src="img/poster-barco.webp" alt="" width="1100" height="825">
+      <canvas id="cena3d" role="img" aria-label="Barco em 3D mostrando onde cada equipamento SafeBoat é instalado"></canvas>
+      <div class="rotulos" id="rotulos" aria-hidden="true"></div>
+    </div>
+    <div class="legenda" id="legenda"></div>
+  </div>
+  <ul class="hero-fatos">
+    <li><b>Comodato</b><span>o equipamento é da SafeBoat</span></li>
+    <li><b>~4 h</b><span>de instalação, sem furar o casco</span></li>
+    <li><b>24 h</b><span>de alertas no app e na IA do WhatsApp</span></li>
+  </ul>
 </section>
 
 <!-- ============ PROVA ============ -->
@@ -76,11 +82,11 @@ window.CONFIG = {
     <p>O kit base já sai com tudo isto. Cada sensor manda o dado para a central, e a central manda o alerta para você.</p>
   </div>
   <div class="vigia-grade">
-    <article class="cartao"><img class="fundo-branco" src="img/eq/boia-sensor-de-alagamento.jpg" alt="Sensor de alagamento" loading="lazy"><h3>Bomba de porão e alagamento</h3><p>Avisa quando a bomba liga mais do que o normal ou quando a água sobe no porão, antes de o barco adernar na vaga.</p></article>
-    <article class="cartao"><img src="img/site/hw-sensor-bateria.png" alt="Sensor de bateria SafeBoat" loading="lazy"><h3>Baterias</h3><p>Tensão e consumo medidos direto no banco. Bateria fraca aparece no app antes de deixar a bomba de porão sem energia.</p></article>
-    <article class="cartao"><img src="img/site/hw-detector-fumaca.png" alt="Detector de fumaça SafeBoat" loading="lazy"><h3>Fumaça na casa de máquinas</h3><p>Detector dedicado, com alerta imediato no app e no WhatsApp, esteja você no escritório ou em outra cidade.</p></article>
+    <article class="cartao"><img src="img/mini/alagamento.webp" alt="Sensor de alagamento" loading="lazy"><h3>Bomba de porão e alagamento</h3><p>Avisa quando a bomba liga mais do que o normal ou quando a água sobe no porão, antes de o barco adernar na vaga.</p></article>
+    <article class="cartao"><img src="img/mini/bateria.webp" alt="Sensor de bateria SafeBoat" loading="lazy"><h3>Baterias</h3><p>Tensão e consumo medidos direto no banco. Bateria fraca aparece no app antes de deixar a bomba de porão sem energia.</p></article>
+    <article class="cartao"><img src="img/mini/fumaca.webp" alt="Detector de fumaça SafeBoat" loading="lazy"><h3>Fumaça na casa de máquinas</h3><p>Detector dedicado, com alerta imediato no app e no WhatsApp, esteja você no escritório ou em outra cidade.</p></article>
     <article class="cartao"><img src="img/site/app-navegacao.png" alt="Tela de navegação do app SafeBoat" loading="lazy"><h3>Rastreio, cerca virtual e âncora</h3><p>Posição em tempo real e aviso se o barco sair da área ou se a âncora garrar. O horímetro mostra quando o barco saiu e por quanto tempo.</p></article>
-    <article class="cartao"><img src="img/site/hw-leitor-nmea.png" alt="Leitor NMEA SafeBoat" loading="lazy"><h3>Telemetria do motor</h3><p>Rotação, temperatura, pressão de óleo e consumo, lidos da rede NMEA 2000 ou J1939 do próprio motor.</p></article>
+    <article class="cartao"><img src="img/mini/nmea.webp" alt="Leitor NMEA SafeBoat" loading="lazy"><h3>Telemetria do motor</h3><p>Rotação, temperatura, pressão de óleo e consumo, lidos da rede NMEA 2000 ou J1939 do próprio motor.</p></article>
     <article class="cartao cartao-ia"><img class="foto" src="img/site/app-ia-whatsapp.jpg" alt="Conversa com a IA da SafeBoat no WhatsApp" loading="lazy"><h3>IA no WhatsApp</h3><p>Pergunte como está o barco e receba a resposta com os dados dos sensores e o histórico de manutenção.</p></article>
   </div>
 </section>
@@ -116,7 +122,7 @@ window.CONFIG = {
       </div>
     </article>
     <article class="pred">
-      <figure class="branco"><img src="img/site/render-termica.jpg" alt="Câmera térmica SafeBoat" loading="lazy"></figure>
+      <figure><img src="img/mini/termica-g.webp" alt="Câmera térmica SafeBoat" loading="lazy"></figure>
       <div>
         <p class="rotulo">Câmera térmica com IA</p>
         <h3>768 termômetros na casa de máquinas</h3>
@@ -128,7 +134,7 @@ window.CONFIG = {
 </section>
 
 <!-- ============ CHAMADA PRO ORÇAMENTO ============ -->
-<section class="chamada" id="orcamento">
+<section class="chamada" id="chamada">
   <p class="rotulo"><span class="ponto"></span>Orçamento na hora</p>
   <h2>Quanto fica o SafeBoat no seu barco?</h2>
   <p>Escolha o motor, marque os extras e veja o valor mudar enquanto monta. A proposta sai pronta no seu nome: você paga aqui mesmo ou fecha com um especialista no WhatsApp.</p>
@@ -138,106 +144,84 @@ window.CONFIG = {
 
 <!-- ============ ORÇAMENTO EM QUIZ (tela cheia, abre no CTA) ============ -->
 <section class="quiz" id="montar" role="dialog" aria-modal="true" aria-label="Monte seu orçamento SafeBoat" hidden>
-  <div class="palco" id="palco">
-    <canvas id="cena3d" aria-label="Modelo 3D do barco mostrando onde cada sensor fica"></canvas>
-    <div class="rotulos" id="rotulos"></div>
-    <div class="palco-hud-topo">
-      <span class="rotulo" id="hudModo"><span class="ponto"></span>Planta técnica · seu barco</span>
-      <span class="hud-giro">Arraste para girar</span>
-    </div>
-  </div>
+  <div class="palco" id="palco"></div>
 
   <div class="painel">
     <header class="quiz-topo">
-      <img src="img/safeboat-logo-branco.svg" alt="SafeBoat" width="118" height="22">
-      <div class="quiz-prog"><span id="progTxt">1 de 10</span><div class="prog-barra"><i id="progBar"></i></div></div>
-      <button type="button" class="quiz-fechar" id="quizFechar" aria-label="Fechar o orçamento">×</button>
+      <button type="button" class="redondo" id="qVoltar" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="prog" id="prog" role="progressbar" aria-valuemin="1" aria-valuemax="5"></div>
+      <button type="button" class="redondo" id="quizFechar" aria-label="Fechar o orçamento"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </header>
 
     <div class="telas" id="telas">
       <!-- 1 motor -->
       <div class="tela" data-t="motor">
-        <p class="rotulo">Seu barco</p>
         <h2>Como é o motor do seu barco?</h2>
-        <p class="ajuda">É ele que define o kit. Na dúvida, escolha a última opção: o técnico confirma na instalação, antes de qualquer cobrança extra.</p>
-        <div class="opcoes" id="opMotor" role="radiogroup">
-          <button class="opcao" data-motor="mecanico" role="radio" aria-checked="false"><b>Mecânico</b><span>Sem central eletrônica. O SafeBoat vigia porão, baterias, fumaça e casa de máquinas, e a saúde do motor fica com o sensor VIB.</span></button>
-          <button class="opcao" data-motor="nmea" role="radio" aria-checked="false"><b>Eletrônico, e vejo os dados dele na tela do barco</b><span>O barco já tem rede NMEA. A central lê essa rede e leva a telemetria completa do motor pro app.</span></button>
-          <button class="opcao" data-motor="can" role="radio" aria-checked="false"><b>Eletrônico, mas os dados só aparecem nos relógios do painel</b><span>O motor gera os dados (rede CAN), só que eles não chegam a uma tela. Instalamos o conversor e a telemetria vai pro app.</span></button>
-          <button class="opcao" data-motor="naosei" role="radio" aria-checked="false"><b>Não sei dizer</b><span>Começamos pelo kit base. Se a instalação achar rede de motor, o upgrade é combinado com você antes.</span></button>
+        <div class="opcoes" id="opMotor" role="radiogroup" aria-label="Tipo de motor">
+          <button type="button" class="opcao" data-motor="mecanico" role="radio" aria-checked="false"><b>Mecânico</b><span>Sem central eletrônica</span></button>
+          <button type="button" class="opcao" data-motor="nmea" role="radio" aria-checked="false"><b>Eletrônico, com dados na tela do barco</b><span>Já tem rede NMEA: a telemetria completa vai pro app</span></button>
+          <button type="button" class="opcao" data-motor="can" role="radio" aria-checked="false"><b>Eletrônico, com dados só nos relógios</b><span>Rede CAN: o kit inclui o conversor que leva os dados pro app</span></button>
+          <button type="button" class="opcao" data-motor="naosei" role="radio" aria-checked="false"><b>Não sei dizer</b><span>O técnico confirma na instalação, antes de qualquer cobrança extra</span></button>
         </div>
         <label class="campo" id="boxModelo" hidden>
           <span>Marca e modelo do motor</span>
-          <input id="inModelo" type="text" placeholder="Ex.: Volvo Penta D6-435" autocomplete="off">
-          <small>Com isso a equipe confirma o protocolo do motor antes de ir ao barco.</small>
+          <input id="inModelo" type="text" placeholder="Ex.: Volvo Penta D6-435" autocomplete="off" enterkeyhint="next">
+          <small>Assim a equipe confirma o protocolo antes de ir ao barco.</small>
         </label>
       </div>
 
       <!-- 2 motores -->
       <div class="tela" data-t="motores" hidden>
-        <p class="rotulo">Seu barco</p>
         <h2>Quantos motores ele tem?</h2>
-        <p class="ajuda">Com dois motores, o VIB e a câmera térmica acompanham cada um separado.</p>
-        <div class="grandes" id="segMotores" role="radiogroup">
-          <button data-n="1" role="radio" aria-checked="false"><b>1</b><span>motor</span></button>
-          <button data-n="2" role="radio" aria-checked="false"><b>2</b><span>motores</span></button>
+        <div class="grandes" id="segMotores" role="radiogroup" aria-label="Quantidade de motores">
+          <button type="button" data-n="1" role="radio" aria-checked="false"><b>1</b><span>motor</span></button>
+          <button type="button" data-n="2" role="radio" aria-checked="false"><b>2</b><span>motores</span></button>
         </div>
       </div>
 
-      <!-- 3 kit -->
-      <div class="tela" data-t="kit" hidden>
-        <p class="rotulo"><span class="ponto"></span>Escolhemos o kit pra você</p>
-        <h2 id="planoNome">—</h2>
-        <p class="ajuda" id="planoResumo"></p>
-        <div class="kit-vitrine" id="planoKit"></div>
-        <p class="plano-valor" id="planoValor"></p>
-        <p class="ajuda">Já vem com rastreio, cerca virtual, alarme de âncora, porão, alagamento, fumaça e tensão das baterias. Agora, os opcionais.</p>
+      <!-- 3 montar: kit + opcionais na mesma tela -->
+      <div class="tela" data-t="montar" hidden>
+        <h2>Monte seu SafeBoat</h2>
+        <p class="sub"><b id="planoNome"></b> já incluso. Toque para ver de perto.</p>
+        <div class="kit" id="planoKit"></div>
+        <h3 class="sub-t">Quer adicionar?</h3>
+        <div class="extras" id="extras"></div>
       </div>
 
-      <!-- 4-7 opcionais: montados pelo app.js -->
-      <div id="telasExtras"></div>
-
-      <!-- 8 instalação -->
-      <div class="tela" data-t="inst" hidden>
-        <p class="rotulo">Instalação</p>
-        <h2>Quem vai instalar o SafeBoat no seu barco?</h2>
-        <p class="ajuda">O equipamento é da SafeBoat, em comodato. A instalação é escolha sua.</p>
-        <div class="escolha" id="escInst" role="radiogroup">
-          <button data-inst="SB" class="on" role="radio" aria-checked="true"><b>Rede SafeBoat</b><span id="instPreco">R$ 1.000,00</span><small>Em até 30 dias, do Sul ao Rio de Janeiro. Cerca de 4 horas, sem furar o casco.</small></button>
-          <button data-inst="PROPRIO" role="radio" aria-checked="false"><b>Meu instalador</b><span>Sem custo</span><small>Mandamos o kit com o guia de instalação; o monitoramento é ativado com validação remota.</small></button>
+      <!-- 4 instalação e assinatura -->
+      <div class="tela" data-t="fechar" hidden>
+        <h2>Instalação e assinatura</h2>
+        <h3 class="sub-t">Quem instala?</h3>
+        <div class="escolha" id="escInst" role="radiogroup" aria-label="Instalação">
+          <button type="button" data-inst="SB" class="on" role="radio" aria-checked="true"><b>Rede SafeBoat</b><span id="instPreco"></span><small>Em até 30 dias, do Sul ao Rio de Janeiro. Cerca de 4 horas.</small></button>
+          <button type="button" data-inst="PROPRIO" role="radio" aria-checked="false"><b>Meu instalador</b><span>Sem custo</span><small>O kit vai com guia e a ativação é validada a distância.</small></button>
         </div>
-      </div>
-
-      <!-- 9 plano -->
-      <div class="tela" data-t="plano" hidden>
-        <p class="rotulo">Assinatura</p>
-        <h2>Como prefere pagar a assinatura?</h2>
-        <p class="ajuda">Ela mantém o monitoramento 24 h, o app, os alertas, a IA no WhatsApp e o suporte. Só começa a contar depois da instalação.</p>
-        <div class="escolha" id="escPlano" role="radiogroup">
-          <button data-plano="mensal" class="on" role="radio" aria-checked="true"><b>Mensal</b><span id="pvMensal">—</span><small>No cartão, sem comprometer o limite. Cancele quando quiser.</small></button>
-          <button data-plano="anual" role="radio" aria-checked="false"><b>Anual</b><span id="pvAnual">—</span><small>Paga 10 meses e usa 12.</small></button>
+        <h3 class="sub-t">Como prefere pagar a assinatura?</h3>
+        <div class="escolha" id="escPlano" role="radiogroup" aria-label="Assinatura">
+          <button type="button" data-plano="mensal" class="on" role="radio" aria-checked="true"><b>Mensal</b><span id="pvMensal"></span><small>No cartão, sem comprometer o limite. Cancele quando quiser.</small></button>
+          <button type="button" data-plano="anual" role="radio" aria-checked="false"><b>Anual</b><span id="pvAnual"></span><small>Paga 10 meses e usa 12.</small></button>
         </div>
+        <p class="nota">A assinatura só começa a contar depois da instalação.</p>
       </div>
 
-      <!-- 10 dados -->
+      <!-- 5 dados -->
       <div class="tela" data-t="dados" hidden>
-        <p class="rotulo">Quase lá</p>
         <h2>Pra quem é o orçamento?</h2>
-        <p class="ajuda">O orçamento aparece na próxima tela, com número e valores. Um especialista pode te chamar no WhatsApp pra tirar dúvidas.</p>
+        <p class="sub">Ele aparece na próxima tela, com número e valores. Um especialista pode te chamar no WhatsApp pra tirar dúvidas.</p>
         <form class="quiz-form" id="formLead" novalidate>
-          <div class="grade-campos">
-            <label class="campo"><span>Nome</span><input id="inNome" name="nome" autocomplete="name" required></label>
-            <label class="campo"><span>WhatsApp com DDD</span><input id="inTel" name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="(48) 99999-9999" required></label>
-            <label class="campo"><span>E-mail <em>opcional</em></span><input id="inEmail" name="email" type="email" inputmode="email" autocomplete="email"></label>
-            <label class="campo"><span>Cidade ou marina</span><input id="inCidade" name="cidade" placeholder="Ex.: Itajaí · Marina Itajaí"></label>
-            <label class="campo campo-largo"><span>Nome do barco <em>opcional</em></span><input id="inBarco" name="barco"></label>
-          </div>
-          <p class="erro" id="erroForm" hidden></p>
-          <button class="btn btn-verde btn-cheio" id="btnGerar" type="submit">Ver meu orçamento</button>
+          <label class="campo"><span>Nome</span><input id="inNome" name="nome" autocomplete="name" enterkeyhint="next" required></label>
+          <label class="campo"><span>WhatsApp com DDD</span><input id="inTel" name="tel" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(48) 99999-9999" required></label>
+          <label class="campo"><span>Cidade ou marina</span><input id="inCidade" name="cidade" placeholder="Ex.: Itajaí, Marina Itajaí"></label>
+          <details class="mais-campos"><summary>Adicionar e-mail e nome do barco</summary>
+            <label class="campo"><span>E-mail</span><input id="inEmail" name="email" type="email" inputmode="email" autocomplete="email"></label>
+            <label class="campo"><span>Nome do barco</span><input id="inBarco" name="barco"></label>
+          </details>
+          <p class="erro" id="erroForm" role="alert" hidden></p>
+          <button type="submit" hidden></button>
         </form>
       </div>
 
-      <!-- 11 orçamento -->
+      <!-- orçamento -->
       <div class="tela" data-t="orcamento" hidden>
         <p class="fechar-ok" id="fecharOk"></p>
         <article class="folha" id="folha">
@@ -266,8 +250,7 @@ window.CONFIG = {
     </div>
 
     <footer class="quiz-rodape" id="quizRodape">
-      <button type="button" class="btn btn-linha" id="qVoltar">Voltar</button>
-      <div class="quiz-preco" aria-live="polite"><div><small>Hoje</small><b id="hudHoje">—</b></div><div><small>Assinatura</small><b id="hudAssin">—</b></div></div>
+      <div class="quiz-preco" id="quizPreco" aria-live="polite"><div><small>Hoje</small><b id="hudHoje"></b></div><div><small>Assinatura</small><b id="hudAssin"></b></div></div>
       <button type="button" class="btn btn-verde" id="qAvanca">Continuar</button>
     </footer>
   </div>
@@ -293,6 +276,8 @@ window.CONFIG = {
   <details><summary>As câmeras funcionam em qualquer barco?</summary><p>Câmeras e térmica precisam de internet a bordo (Starlink, por exemplo). Sem internet, o resto do sistema funciona pela conexão celular da central.</p></details>
 </section>
 </main>
+
+<div class="barra-cta" id="barraCta"><a class="btn btn-verde" href="#montar" data-orc="barra">Montar meu orçamento</a></div>
 
 <footer class="rodape">
   <img src="img/safeboat-logo-branco.svg" alt="SafeBoat" width="130" height="24">

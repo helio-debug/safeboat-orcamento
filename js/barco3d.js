@@ -1,408 +1,486 @@
 /* SAFEBOAT · barco 3D da LP.
-   O casco paramétrico e as peças vêm do motor do "SafeBoat Explicado"
-   (modelos/safeboat-explicado/motor/src/safeboat/geo.ts, mat.ts, Mundo.tsx),
-   portados para three.js puro. Dois estilos, como no vídeo:
-   A · planta técnica (linha branca) → B · argila com corte na casa de máquinas.
-   Cada opcional que o cliente liga aparece no barco com contorno verde. */
+   Casco paramétrico (mesmo do "SafeBoat Explicado") com acabamento de lancha de verdade.
+   O costado e o convés se abrem mostrando a casa de máquinas, e cada equipamento
+   aparece grande na frente da câmera, voa até o lugar dele e se liga à central. */
 import * as THREE from 'three';
-import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
-import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Oficina, criarEquipamentos } from './equipamentos.js';
 
-const COR = { verde: '#ACDD8B', branco: '#F4F7F8', nevoa: '#98A3BE', argila: '#8E9094', linhaFina: '#C9D6E4' };
+const VERDE = '#ACDD8B';
+const PARADO = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const V3 = (a) => new THREE.Vector3(...a);
+const lim = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const suave = (x) => { x = lim(x); return x * x * (3 - 2 * x); };
+const sai = (x) => 1 - Math.pow(1 - lim(x), 3);
+const vaivem = (x) => { x = lim(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 
-/* ---------------- casco paramétrico (geo.ts) ---------------- */
+/* ================= casco paramétrico ================= */
 const X0 = -6, X1 = 6, WL = 0.85;
+const CORTE_A = -5.35, CORTE_B = 0.92;
 const tt = (x) => (x - X0) / (X1 - X0);
 const Bh = (x) => { const t = tt(x); const st = t < 0.08 ? 0.95 + 0.05 * (t / 0.08) : 1; const bw = t > 0.55 ? Math.pow(Math.max(0, 1 - Math.pow((t - 0.55) / 0.45, 2.1)), 0.85) : 1; return 1.8 * st * bw; };
 const Kh = (x) => { const t = tt(x); return t < 0.42 ? 0 : 1.2 * Math.pow((t - 0.42) / 0.58, 2.2); };
 const Dh = (x) => 1.95 + 0.75 * Math.pow(tt(x), 2.4);
 const wAt = (x, eta) => Bh(x) * (0.14 + 0.86 * Math.pow(eta, 0.62));
 const yAt = (x, eta) => Kh(x) + eta * (Dh(x) - Kh(x));
-const P = (x, eta, s) => [x, yAt(x, eta), s * wAt(x, eta)];
-const seg = (pl, out) => { for (let i = 0; i < pl.length - 1; i++) out.push(...pl[i], ...pl[i + 1]); };
 
-function linhasCasco() {
-  const fino = [], forte = [];
-  for (let x = X0; x <= X1 - 0.5; x += 1) {
-    const pl = [];
-    for (let j = 20; j >= 0; j--) pl.push(P(x, j / 20, -1));
-    for (let j = 0; j <= 20; j++) pl.push(P(x, j / 20, 1));
-    seg(pl, fino);
-  }
-  for (const eta of [0.2, 0.42, 0.66]) for (const s of [-1, 1]) { const pl = []; for (let i = 0; i <= 70; i++) pl.push(P(X0 + (i / 70) * (X1 - X0), eta, s)); seg(pl, fino); }
-  for (const s of [-1, 1]) { const pl = []; for (let i = 0; i <= 90; i++) pl.push(P(X0 + (i / 90) * (X1 - X0), 1, s)); seg(pl, forte); }
-  { const pl = []; for (let i = 0; i <= 90; i++) pl.push(P(X0 + (i / 90) * (X1 - X0), 0, 0)); seg(pl, forte); }
-  for (const s of [-1, 1]) { const pl = []; for (let i = 0; i <= 70; i++) { const x = X0 + (i / 70) * (X1 - X0); const k = Kh(x); if (k < WL - 0.02) { const eta = (WL - k) / (Dh(x) - k); pl.push([x, WL, s * wAt(x, eta)]); } } seg(pl, forte); }
-  { const pl = []; for (let j = 20; j >= 0; j--) pl.push(P(X0, j / 20, -1)); for (let j = 0; j <= 20; j++) pl.push(P(X0, j / 20, 1)); seg(pl, forte); }
-  return { fino, forte };
+/* malha a partir de uma função (i, j) → ponto */
+function malha(nu, nv, f, inverter) {
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { pos.push(...f(i / nu, j / nv)); uv.push(i / nu, j / nv); }
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; if (inverter) idx.push(a, a + 1, b, a + 1, b + 1, b); else idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
-function casca(inset, dy) {
-  const NX = 110, NY = 20, pos = [], idx = [];
-  const at = (i, j, s) => { const x = X0 + (i / NX) * (X1 - X0) + (i === 0 ? inset * 0.9 : 0); const eta = j / NY; const w = Math.max(0, wAt(x, eta) - inset * (0.4 + 0.6 * eta)); return [x, yAt(x, eta) + dy * (1 - eta), s * w]; };
-  for (const s of [1, -1]) { const base = pos.length / 3; for (let i = 0; i <= NX; i++) for (let j = 0; j <= NY; j++) pos.push(...at(i, j, s)); for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) { const a = base + i * (NY + 1) + j, b = a + NY + 1, c = b + 1, d = a + 1; if (s > 0) idx.push(a, b, c, a, c, d); else idx.push(a, c, b, a, d, c); } }
-  const off = pos.length / 3; for (let j = 0; j <= NY; j++) pos.push(...at(0, j, 1), ...at(0, j, -1));
-  for (let j = 0; j < NY; j++) { const a = off + j * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
-}
-function aroGeo() {
-  const NX = 110, pos = [], idx = [];
-  for (const s of [1, -1]) { const b = pos.length / 3; for (let i = 0; i <= NX; i++) { const x = X0 + (i / NX) * (X1 - X0); pos.push(...P(x, 1, s)); const w = Math.max(0, wAt(x, 1) - 0.09); pos.push(x, yAt(x, 1), s * w); } for (let i = 0; i < NX; i++) { const a = b + i * 2; if (s > 0) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); else idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
-}
-function convesGeo(xa) {
-  const NX = 40, pos = [], idx = [];
-  for (let i = 0; i <= NX; i++) { const x = xa + (i / NX) * (X1 - xa); const y = Dh(x) - 0.03, w = Bh(x) - 0.04; pos.push(x, y, -w, x, y, w); }
-  for (let i = 0; i < NX; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
-}
-const segGeo = (arr) => { const g = new LineSegmentsGeometry(); g.setPositions(arr); return g; };
+const mix = (a, b, t) => a + (b - a) * t;
+const casca = (s, ins = 0, dy = 0) => malha(110, 22, (u, v) => { const x = mix(X0 + ins, X1, u), e = v; return [x, yAt(x, e) + dy * (1 - e), s * Math.max(0, wAt(x, e) - ins * (0.4 + 0.6 * e))]; }, s > 0);
 
-/* ---------------- materiais com corte e varredura (mat.ts) ---------------- */
-const U = () => ({ uCutX: { value: -999 }, uSweep: { value: -99 }, uSweepMode: { value: 0 } });
-const DECL = 'varying vec3 vWP; uniform float uCutX,uSweep,uSweepMode;\n';
-const TEST = `
- if (vWP.z > 0.06 && vWP.x < uCutX && vWP.y < 1.84) discard;
- if (uSweepMode > 0.5) { if (uSweepMode < 1.5) { if (vWP.x < uSweep) discard; } else { if (vWP.x > uSweep) discard; } }
-`;
-function patch(m, u, linha, chave) {
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    const vIn = linha
-      ? '#include <clipping_planes_vertex>\n vWP = (inverse(viewMatrix) * mvPosition).xyz;'
-      : '#include <begin_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;';
-    sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace(linha ? '#include <clipping_planes_vertex>' : '#include <begin_vertex>', vIn);
-    sh.fragmentShader = DECL + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + TEST);
+/* ================= materiais que sabem se abrir ================= */
+const uCorte = { value: CORTE_A - 0.4 }, uBrilho = { value: 0 }, uTermo = { value: 0 }, uTempo = { value: 0 };
+/* zB: some tudo que estiver à frente deste z dentro da janela de corte */
+function abrivel(mat, { zB = 0, yA = 0.16, yB = 9, pintura = '' } = {}) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uCorte = uCorte; sh.uniforms.uBrilho = uBrilho;
+    sh.vertexShader = 'varying vec3 vB;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB = position;');
+    sh.fragmentShader = 'varying vec3 vB; uniform float uCorte, uBrilho;\n' + sh.fragmentShader
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        float bordaC = 9.0;
+        if (vB.z > ${zB.toFixed(3)}) {
+          vec2 c = vec2((${CORTE_A.toFixed(3)} + uCorte) * .5, ${((yA + yB) / 2).toFixed(3)}), h = vec2((uCorte - ${CORTE_A.toFixed(3)}) * .5, ${((yB - yA) / 2).toFixed(3)});
+          if (h.x > 0.) { float r = min(.28, h.x); vec2 q = abs(vB.xy - c) - h + r; bordaC = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; if (bordaC < 0.) discard; }
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${pintura}`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(.46,.82,.28) * uBrilho * smoothstep(.07, 0., bordaC);');
   };
-  m.customProgramCacheKey = () => chave;
-  return m;
+  mat.customProgramCacheKey = () => 'ab' + zB + yA + yB + pintura.length;
+  return mat;
 }
-const todasLinhas = [];
-function linhaMat(u, cor, w, op = 1, chave = 'sbL') {
-  const m = new LineMaterial({ color: new THREE.Color(cor).getHex(), linewidth: w, transparent: true, opacity: op, worldUnits: false, depthWrite: false });
-  todasLinhas.push(m);
-  return patch(m, u, true, chave);
-}
-const argilaMat = (u, cor = COR.argila, chave = 'sbM') => patch(new THREE.MeshStandardMaterial({ color: cor, roughness: 0.9, metalness: 0, side: THREE.DoubleSide }), u, false, chave);
-
-/* ---------------- peças ---------------- */
-const geoMesh = (q) => q.t === 'box' ? new RoundedBoxGeometry(q.s[0], q.s[1], q.s[2], 3, Math.min(0.07, Math.min(...q.s) * 0.3)) : new THREE.CylinderGeometry(q.s[0], q.s[0], q.s[1], 28);
-const arestas = (q) => { const g = q.t === 'box' ? new THREE.BoxGeometry(q.s[0], q.s[1], q.s[2]) : new THREE.CylinderGeometry(q.s[0], q.s[0], q.s[1], 20); const e = new THREE.EdgesGeometry(g, 30); return segGeo(Array.from(e.attributes.position.array)); };
-const V = (x, y, z) => [x, y, z];
-const CENTRAL = V(-2.2, 1.45, -1.38);
-
-/* motor como lista relativa ao centro (para poder ter 1 ou 2 motores) */
-function pecasMotor() {
-  const q = [];
-  const b = (s, p) => q.push({ t: 'box', s, p });
-  const c = (r, h, p, r3) => q.push({ t: 'cil', s: [r, h], p, r: r3 });
-  b([2.0, 0.85, 1.0], V(0, 0.85, 0)); b([1.7, 0.28, 0.8], V(0, 1.4, 0)); b([0.7, 0.7, 0.8], V(-1.2, 0.8, 0));
-  for (const x of [-0.55, -0.15, 0.25, 0.65]) b([0.28, 0.16, 0.62], V(x, 1.6, 0));
-  c(0.2, 0.38, V(0.3, 1.0, 0.62), [Math.PI / 2, 0, 0]); c(0.14, 1.5, V(0.1, 1.62, -0.55), [0, 0, Math.PI / 2]); c(0.15, 0.42, V(-0.6, 0.85, 0.62));
-  for (const z of [-0.5, 0.5]) b([2.6, 0.22, 0.2], V(-0.2, 0.4, z));
-  return q;
-}
-function pecasFixas() {
-  const q = [];
-  const b = (id, s, p) => q.push({ id, t: 'box', s, p });
-  const c = (id, r, h, p, r3) => q.push({ id, t: 'cil', s: [r, h], p, r: r3 });
-  c('eixo', 0.07, 3.72, V(-3.475, 0.45, 0), [0, 0, -1.3813]); c('selo', 0.19, 0.28, V(-4.85, 0.19, 0), [0, 0, -1.3813]);
-  c('hub', 0.12, 0.22, V(-5.4, 0.06, 0), [0, 0, -1.3813]);
-  for (const a of [0, 2.094, 4.189]) q.push({ id: 'helice', t: 'box', s: [0.05, 0.8, 0.22], p: V(-5.45, 0.06 + 0.45 * Math.cos(a), 0.45 * Math.sin(a)), r: [a, 0, 0] });
-  c('bomba', 0.2, 0.34, V(-3.0, 0.32, -0.35)); c('bomba', 0.12, 0.1, V(-3.0, 0.54, -0.35)); b('bomba', [0.5, 0.05, 0.5], V(-3.0, 0.14, -0.35));
-  b('alag', [0.36, 0.2, 0.36], V(-3.0, 0.9, -0.35)); c('alag', 0.02, 0.12, V(-3.07, 0.74, -0.35)); c('alag', 0.02, 0.12, V(-2.93, 0.74, -0.35));
-  b('bat', [0.8, 0.5, 0.4], V(-4.3, 0.97, -0.85)); b('bat', [0.9, 0.07, 0.55], V(-4.3, 0.7, -0.85)); c('bat', 0.05, 0.1, V(-4.55, 1.27, -0.85)); c('bat', 0.05, 0.1, V(-4.05, 1.27, -0.85));
-  b('central', [0.9, 0.95, 0.3], CENTRAL);
-  c('fumaca', 0.16, 0.08, V(-0.9, 1.86, 0.45));
-  b('cab', [2.6, 0.95, 2.2], V(3.0, 2.8, 0)); b('cab', [2.0, 0.08, 1.9], V(2.9, 3.3, 0));
-  b('cab', [0.9, 0.3, 2.28], V(2.55, 2.9, 0)); b('cab', [0.7, 0.3, 2.28], V(3.6, 2.9, 0));
-  return q;
+const PINTA_CASCO = `
+  float fa = fwidth(vB.y) + .004;
+  vec3 fundo = vec3(.022,.05,.085), faixa = vec3(.03,.075,.12);
+  diffuseColor.rgb = mix(fundo, diffuseColor.rgb, smoothstep(.93 - fa, .93 + fa, vB.y));
+  float tx = (vB.x + 6.) / 12.; float topo = 1.95 + .75 * pow(clamp(tx, 0., 1.), 2.4);
+  float d = topo - vB.y; float larg = .20 * smoothstep(-5.6, -1., vB.x) * (1. - smoothstep(4.6, 5.8, vB.x));
+  diffuseColor.rgb = mix(diffuseColor.rgb, faixa, smoothstep(larg + fa, larg - fa, abs(d - .46)) * step(.01, larg));
+`;
+/* leitura térmica passando pelo motor quando a câmera térmica está em foco */
+function termico(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uTermo, uTempo });
+    sh.vertexShader = 'varying vec3 vB;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB = position;');
+    sh.fragmentShader = `varying vec3 vB; uniform float uTermo, uTempo;
+      vec3 ferro(float t){ vec3 a=vec3(.13,.04,.35), b=vec3(.55,.10,.46), c=vec3(.93,.35,.18), d=vec3(1.,.76,.20), e=vec3(1.,.97,.75); t=clamp(t,0.,1.); return t<.25?mix(a,b,t*4.):t<.5?mix(b,c,(t-.25)*4.):t<.8?mix(c,d,(t-.5)/.3):mix(d,e,(t-.8)*5.); }\n` + sh.fragmentShader
+      .replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+        if (uTermo > .01) {
+          float q = .06 + .72 * exp(-2.0 * distance(vB, vec3(-.62, 1.2, .34))) + .30 * exp(-2.6 * distance(vB, vec3(.25, 1.1, .35))) + .12 * smoothstep(.4, 1.3, vB.y);
+          float frente = mix(-1.9, 1.7, fract(uTempo * .16)); float b = smoothstep(1.1, .0, abs(vB.x - frente));
+          vec3 n = normalize(vNormal); float luz = .72 + .28 * n.y;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, ferro(q) * luz, uTermo * (.35 + .6 * b));
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'termo'; return mat;
 }
 
-/* ---------------- montagem ---------------- */
+/* ================= barco ================= */
+function construirBarco(grupo) {
+  const std = (color, roughness = 0.5, metalness = 0, e = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...e });
+  const DS = { side: THREE.DoubleSide };
+  const por = (geo, mat) => { const m = new THREE.Mesh(geo, mat); grupo.add(m); return m; };
+  const gel = () => new THREE.MeshPhysicalMaterial({ color: '#F1F3F4', roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
+
+  /* costado, fundo e espelho de popa */
+  const mCasco = abrivel(gel(), { zB: 0, yA: 0.2, pintura: PINTA_CASCO });
+  por(casca(1), mCasco); por(casca(-1), mCasco);
+  por(malha(60, 4, (u, v) => { const x = mix(X0, X1, u); return [x, Kh(x) - 0.06 * Math.sin(v * Math.PI), mix(-1, 1, v) * wAt(x, 0)]; }, true), mCasco);
+  por(malha(16, 12, (u, v) => [X0, yAt(X0, v), mix(-1, 1, u) * wAt(X0, v)]), mCasco);
+  /* forro claro da casa de máquinas */
+  const mForro = abrivel(std('#AEB8C0', 0.9, 0, DS), { zB: 0, yA: 0.2, pintura: 'diffuseColor.rgb *= mix(.42, 1., smoothstep(.15, 1.75, vB.y)) * mix(.7, 1., smoothstep(-5.9, -4.6, vB.x));' });
+  por(casca(1, 0.08, 0.06), mForro); por(casca(-1, 0.08, 0.06), mForro);
+
+  /* convés, cockpit em teca, borda-falsa */
+  const mConv = abrivel(gel(), { zB: -1.5 }), mTeca = abrivel(std('#A9794E', 0.75, 0, { side: THREE.DoubleSide }), { zB: -1.5, pintura: 'diffuseColor.rgb *= 1. - .45 * smoothstep(.44, .5, abs(fract(vB.z * 7.) - .5));' });
+  por(malha(50, 6, (u, v) => { const x = mix(1, X1, u); return [x, Dh(x) - 0.02 + 0.05 * Math.sin(v * Math.PI), mix(-1, 1, v) * (Bh(x) - 0.01)]; }, true), mConv);
+  por(malha(40, 2, (u, v) => { const x = mix(X0 + 0.05, 1.05, u); return [x, Dh(x) - 0.03, mix(-1, 1, v) * (Bh(x) - 0.1)]; }, true), mTeca);
+  const altB = (x) => 0.46 * suave((x + 5.95) / 0.6) * (1 - suave((x - 0.6) / 2.6));
+  const mBorda = abrivel(gel(), { zB: 0 });
+  for (const s of [-1, 1]) por(malha(70, 8, (u, v) => { const x = mix(X0, 3.3, u), a = v * Math.PI, h = altB(x); const top = Math.min(1, Math.sin(a) * 2.2); return [x, Dh(x) - 0.03 + h * top, s * (Bh(x) - 0.07 + Math.cos(a) * 0.07)]; }, s < 0), mBorda);
+  /* verdugo */
+  const mInox = std('#DDE1E5', 0.22, 0.95), mInoxA = abrivel(std('#DDE1E5', 0.22, 0.95), { zB: 0 });
+  for (const s of [-1, 1]) por(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 40 }, (_, i) => { const x = mix(X0, 5.96, i / 39); return new THREE.Vector3(x, Dh(x) - 0.04, s * (Bh(x) + 0.01)); })), 120, 0.028, 8), mInoxA);
+
+  /* cabine: volume branco com janelas escuras */
+  const altC = (x) => 1.02 * (1 - suave((x - 0.9) / 4.6)) + 0.02, larC = (x) => Math.max(0.02, Math.min(1.42, Bh(x) - 0.3) * (1 - 0.55 * Math.pow(lim((x - 2.4) / 2.8), 2)));
+  const secao = (xa, xb, alt, lar, base) => (u, v) => { const x = mix(xa, xb, u), a = v * Math.PI, c = Math.cos(a), s = Math.sin(a); return [x, base(x) + alt(x) * Math.pow(Math.max(0, s), 0.55), Math.sign(c) * Math.pow(Math.abs(c), 0.4) * lar(x)]; };
+  const mCab = abrivel(gel(), { zB: 9, pintura: `
+    float bx = 2.43 + 0.; float rel = (vB.y - (1.95 + .75 * pow((vB.x + 6.) / 12., 2.4))) / max(.05, 1.02 * (1. - smoothstep(.9, 5.5, vB.x)) + .02);
+    float fj = fwidth(rel) + .01, jan = smoothstep(.22 - fj, .22 + fj, rel) * smoothstep(.74 + fj, .74 - fj, rel) * smoothstep(1.05, 1.1, vB.x) * smoothstep(3.7 + .0, 3.6, vB.x + rel * .8) * step(.35, abs(vB.z));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012,.022,.035), jan);` });
+  por(malha(60, 36, secao(0.95, 5.5, altC, larC, (x) => Dh(x) - 0.03), true), mCab);
+  /* para-brisa e capota */
+  const topoP = (x) => mix(3.98, Dh(3.35) + altC(3.35) - 0.06, suave((x - 1.35) / 2.0) * 0.35 + 0.65 * lim((x - 1.35) / 2.0));
+  const baseP = (x) => Dh(x) + altC(x) * 0.8;
+  const mVidro = new THREE.MeshPhysicalMaterial({ color: '#0B1A26', roughness: 0.05, metalness: 0.2, clearcoat: 1, transparent: true, opacity: 0.8, side: THREE.DoubleSide, envMapIntensity: 1.6 });
+  por(malha(36, 30, secao(0.95, 3.3, (x) => Math.max(0.01, topoP(x) - baseP(x)), (x) => 1.3 - 0.12 * lim((x - 1.3) / 2), baseP), true), mVidro);
+  const o = new Oficina(), f = new Oficina();
+  const mBranco = std('#F1F3F4', 0.32), mCreme = abrivel(std('#E9E4DA', 0.8), { zB: -9 }), mTecaM = abrivel(std('#9A6B42', 0.6), { zB: -9 }), mEsc = std('#15202A', 0.5), mInoxF = abrivel(std('#DDE1E5', 0.22, 0.95), { zB: -9 });
+  o.por(malha(40, 28, (u, v) => { const a = v * Math.PI * 2, x = mix(-1.75, 2.05, u), w = 1.46 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u * 2 - 1), 7)), 0.5), c = Math.cos(a), s = Math.sin(a); return [x, 3.99 + 0.06 * (1 - Math.pow(u * 2 - 1, 2)) + Math.sign(s) * Math.pow(Math.abs(s), 0.6) * 0.075, Math.sign(c) * Math.pow(Math.abs(c), 0.35) * w]; }), mBranco);
+  for (const s of [-1, 1]) { const h = new THREE.Shape(); h.moveTo(1.0, 2.3); h.lineTo(1.75, 2.3); h.lineTo(0.35, 3.96); h.lineTo(-0.75, 3.96); h.quadraticCurveTo(0.35, 3.5, 1.0, 2.3); const g = new THREE.ExtrudeGeometry(h, { depth: 0.07, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2 }); g.translate(0, 0, s * 1.36 - 0.035); o.por(g, mBranco); }
+  o.cil(0.3, 0.34, 0.2, [0.7, 4.2, 0], mBranco, undefined, 36).cil(0.016, 0.022, 1.3, [0.1, 4.7, 0.85], mBranco).cil(0.016, 0.022, 1.3, [0.1, 4.7, -0.85], mBranco);
+  /* plataforma de popa */
+  o.caixa([1.15, 0.14, 3.0], [-6.5, 1.0, 0], mBranco, 0.07); o.caixa([1.0, 0.03, 2.8], [-6.5, 1.08, 0], std('#A9794E', 0.75), 0.012);
+  /* guarda-mancebo */
+  const trilho = [-1, 1].map((s) => Array.from({ length: 16 }, (_, i) => { const x = mix(1.6, 5.72, i / 15); return [x, Dh(x) + 0.52 * suave(i / 3), s * Math.max(0.04, Bh(x) - 0.12)]; }));
+  o.tubo([...trilho[1], ...trilho[0].reverse()], 0.02, mInox, 140);
+  for (const x of [2.5, 3.4, 4.3, 5.1]) for (const s of [-1, 1]) o.cil(0.014, 0.014, 0.52, [x, Dh(x) + 0.26, s * (Bh(x) - 0.12)], mInox, undefined, 8);
+  /* solário de proa */
+  o.caixa([1.1, 0.1, 1.1], [3.95, Dh(3.95) + 0.4, 0], std('#D9DEE2', 0.8), 0.05, [0, 0, -0.13]);
+  /* móveis do cockpit: somem quando o barco se abre */
+  f.caixa([0.62, 0.34, 2.5], [-5.15, 2.13, 0], mCreme, 0.09).caixa([0.2, 0.5, 2.5], [-5.45, 2.42, 0], mCreme, 0.08).caixa([1.7, 0.34, 0.6], [-4.0, 2.13, -1.25], mCreme, 0.09);
+  f.caixa([1.0, 0.05, 0.75], [-3.95, 2.48, -0.2], mTecaM, 0.02).cil(0.05, 0.05, 0.5, [-3.95, 2.2, -0.2], mInoxF);
+  f.caixa([0.6, 0.5, 1.2], [-0.55, 2.22, -0.4], mCreme, 0.1).caixa([0.16, 0.55, 1.2], [-0.82, 2.6, -0.4], mCreme, 0.07).caixa([1.5, 0.36, 0.6], [-1.7, 2.14, 1.2], mCreme, 0.09);
+  o.caixa([0.35, 0.85, 1.6], [0.85, 2.4, -0.3], mBranco, 0.1).por(new THREE.TorusGeometry(0.19, 0.018, 8, 32), mEsc, [0.62, 2.72, -0.45], [0, Math.PI / 2, 0]);
+
+  /* interior: antepara, estrado, vaus, longarina onde as peças se prendem */
+  const mAnt = std('#98A4AE', 0.85, 0, DS), mEst = std('#4C5862', 0.9), mVau = std('#D3DADF', 0.75);
+  por(malha(14, 14, (u, v) => { const x = 0.94; return [x, mix(0.05, Dh(x) - 0.05, v), mix(-1, 1, u) * (wAt(x, mix(0.03, 1, v)) - 0.06)]; }), mAnt);
+  por(malha(30, 4, (u, v) => { const x = mix(X0 + 0.1, 0.94, u); return [x, 0.2, mix(-1, 1, v) * (wAt(x, 0.1) - 0.03)]; }, true), mEst);
+  for (const z of [-0.98, -0.28, 0.28]) o.caixa([6.2, 0.12, 0.08], [-2.2, 0.26, z * 0.95], mEst, 0.02);
+  for (const x of [-5.0, -3.8, -2.6, -1.4, -0.2]) o.caixa([0.07, 0.1, 1.5], [x, 1.87, -0.98], mVau, 0.015);
+  o.caixa([6.2, 0.09, 0.09], [-2.2, 1.86, -0.78], mVau, 0.015);
+  grupo.add(o.grupo(), f.grupo());
+
+  /* fundo: eixo, hélice e leme entram com os motores; baterias e bomba ficam aqui */
+  const p = new Oficina(), mBat = std('#59646E', 0.6), mTampa = std('#38424B', 0.55), mCob = std('#B5653A', 0.4, 0.7), mVerm = std('#C4281F', 0.5), mBomba = std('#2F6FB5', 0.5);
+  p.caixa([1.75, 0.07, 0.62], [-4.35, 0.6, -0.72], mVau, 0.02);
+  for (const x of [-4.78, -3.94]) { p.caixa([0.74, 0.44, 0.46], [x, 0.86, -0.72], mBat, 0.04).caixa([0.76, 0.08, 0.48], [x, 1.1, -0.72], mTampa, 0.025); p.cil(0.045, 0.05, 0.09, [x - 0.24, 1.17, -0.6], mCob).cil(0.045, 0.05, 0.09, [x + 0.24, 1.17, -0.6], mVerm); }
+  p.tubo([[-4.54, 1.2, -0.6], [-4.36, 1.3, -0.58], [-4.18, 1.2, -0.6]], 0.026, mVerm, 16);
+  p.cil(0.15, 0.17, 0.24, [-2.75, 0.33, 0.32], mBomba).cil(0.18, 0.19, 0.06, [-2.75, 0.23, 0.32], mTampa).cil(0.1, 0.12, 0.08, [-2.75, 0.48, 0.32], mTampa).tubo([[-2.62, 0.34, 0.32], [-2.4, 0.36, 0.2], [-2.35, 0.6, -0.5], [-2.4, 0.8, -1.05]], 0.04, mTampa, 30);
+  grupo.add(p.grupo());
+}
+
+/* motor diesel marítimo com reversora, eixo, hélice e leme (frente do motor em +x) */
+function construirMotor() {
+  const std = (c, r, m = 0) => termico(new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }));
+  const bloco = std('#BCC4CB', 0.5, 0.25), tampa = std('#2F4E68', 0.42, 0.2), ferro = std('#6B747C', 0.55, 0.5), aco = std('#D6DADD', 0.3, 0.8), preto = std('#22272C', 0.7), escape = std('#9A8472', 0.5, 0.6), filtro = std('#E7E3D6', 0.5);
+  const o = new Oficina(), Z = [0, 0, Math.PI / 2], X = [Math.PI / 2, 0, 0];
+  o.caixa([1.7, 0.26, 0.46], [0, 0.42, 0], ferro, 0.07).caixa([1.95, 0.5, 0.62], [0, 0.76, 0], bloco, 0.05).caixa([1.85, 0.2, 0.5], [0, 1.1, 0], bloco, 0.04).caixa([1.72, 0.17, 0.36], [0, 1.27, 0], tampa, 0.07);
+  for (let i = 0; i < 6; i++) { const x = -0.7 + i * 0.28; o.caixa([0.035, 0.3, 0.03], [x - 0.14, 0.76, 0.315], ferro, 0.01).cil(0.05, 0.05, 0.06, [x, 1.37, 0], ferro, undefined, 16).cil(0.045, 0.045, 0.16, [x, 1.08, 0.31], escape, X, 14); o.tubo([[x, 1.38, 0], [x + 0.03, 1.46, -0.1], [x, 1.2, -0.3]], 0.012, aco, 10); }
+  o.cil(0.075, 0.075, 1.6, [0, 1.08, 0.4], escape, Z).cil(0.1, 0.1, 1.5, [0, 1.12, -0.38], aco, Z).caixa([0.55, 0.2, 0.2], [0.35, 0.82, -0.42], ferro, 0.05);
+  /* turbo e cotovelo */
+  o.por(new THREE.TorusGeometry(0.13, 0.075, 14, 30), escape, [-0.62, 1.24, 0.44]).cil(0.1, 0.12, 0.2, [-0.62, 1.24, 0.5], aco, X).por(new THREE.TorusGeometry(0.11, 0.06, 14, 30), aco, [-0.62, 1.24, 0.3]);
+  o.tubo([[-0.72, 1.2, 0.46], [-0.9, 1.1, 0.5], [-0.97, 0.8, 0.52], [-1.1, 0.42, 0.5], [-1.7, 0.32, 0.46]], 0.075, preto, 40);
+  o.cil(0.085, 0.085, 0.26, [0.3, 0.64, 0.42], filtro).cil(0.085, 0.085, 0.26, [0.52, 0.64, 0.42], filtro).cil(0.088, 0.088, 0.05, [0.3, 0.79, 0.42], ferro).cil(0.088, 0.088, 0.05, [0.52, 0.79, 0.42], ferro);
+  o.cil(0.14, 0.14, 0.26, [0.78, 1.0, 0.44], aco, Z).cil(0.145, 0.145, 0.04, [0.78, 1.0, 0.44], ferro, Z);
+  /* polias e correia */
+  o.cil(0.18, 0.18, 0.07, [1.06, 0.5, 0], preto, Z).cil(0.12, 0.12, 0.07, [1.06, 0.96, 0], aco, Z).cil(0.07, 0.07, 0.07, [1.0, 1.0, 0.44], aco, Z);
+  o.por(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[1.07, 0.32, 0], [1.07, 0.45, 0.19], [1.07, 0.95, 0.51], [1.07, 1.08, 0.42], [1.07, 1.09, 0], [1.07, 0.9, -0.12], [1.07, 0.5, -0.19]].map(V3), true), 60, 0.017, 8), preto);
+  /* reversora e eixo */
+  o.cil(0.36, 0.33, 0.2, [-1.03, 0.74, 0], bloco, Z, 36).caixa([0.5, 0.52, 0.46], [-1.34, 0.72, 0], ferro, 0.07).cil(0.14, 0.14, 0.1, [-1.63, 0.52, 0], aco, Z);
+  for (const x of [-1.3, 0.75]) for (const z of [-0.4, 0.4]) o.caixa([0.24, 0.06, 0.2], [x, 0.5, z], preto, 0.02).cil(0.06, 0.07, 0.12, [x, 0.4, z], preto);
+  const A = V3([-1.65, 0.5, 0]), B = V3([-5.4, -0.36, 0]), L = A.distanceTo(B), ang = Math.atan2(A.y - B.y, A.x - B.x);
+  o.cil(0.045, 0.045, L, A.clone().lerp(B, 0.5).toArray(), aco, [0, 0, ang + Math.PI / 2], 18).cil(0.1, 0.1, 0.3, [-3.5, 0.075, 0], ferro, [0, 0, ang + Math.PI / 2]);
+  const g = o.grupo();
+  const h = new Oficina(), bronze = new THREE.MeshStandardMaterial({ color: '#C79A52', roughness: 0.3, metalness: 0.85 });
+  h.cil(0.07, 0.09, 0.22, [0, 0, 0], bronze, Z);
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; h.por(new THREE.SphereGeometry(0.17, 16, 10), bronze, [0, Math.cos(a) * 0.2, Math.sin(a) * 0.2], [a, 0.6, 0], [0.12, 1.05, 0.75]); }
+  const helice = h.grupo(); helice.position.set(-5.45, -0.37, 0); g.add(helice);
+  const l = new Oficina(); l.caixa([0.34, 0.62, 0.05], [-5.86, -0.32, 0], bronze, 0.02); g.add(l.grupo());
+  g.userData.helice = helice; return g;
+}
+
+/* ================= água ================= */
+function construirAgua() {
+  const u = { uT: uTempo, uAbre: { value: 0 }, uCor: { value: new THREE.Color('#12394F') }, uLuz: { value: new THREE.Color('#6FB0CC') } };
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: u,
+    vertexShader: 'varying vec3 vB; varying vec3 vV; void main(){ vB = position; vec4 w = modelMatrix*vec4(position,1.); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+    fragmentShader: `varying vec3 vB; varying vec3 vV; uniform float uT, uAbre; uniform vec3 uCor, uLuz;
+      float meia(float x){ float t = (x+6.)/12.; if (t<0.||t>1.) return -1.; float st = t<.08 ? .95+.05*(t/.08) : 1.; float bw = t>.55 ? pow(max(0.,1.-pow((t-.55)/.45,2.1)),.85) : 1.; float K = t<.42 ? 0. : 1.2*pow((t-.42)/.58,2.2); float D = 1.95+.75*pow(t,2.4); if (K>.84) return -1.; return 1.8*st*bw*(.14+.86*pow((.85-K)/(D-K),.62)); }
+      float onda(vec2 p){ float a = sin(p.x*1.1+uT*.7+sin(p.y*.9+uT*.3))*.5+sin(p.y*1.7-uT*.6+p.x*.5)*.5; float b = sin(p.x*3.1-uT*1.1+sin(p.y*2.7))*.5+sin(p.y*4.3+uT*.9+p.x*1.3)*.5; return a*.6+b*.4; }
+      void main(){ float w = meia(vB.x); float az = abs(vB.z); if (az < w-.02) discard;
+        float o = onda(vB.xz); float d = w < 0. ? 9. : az-w;
+        float r = length(vB.xz*vec2(.72,1.)); float some = 1.-smoothstep(3.6, 8.2, r);
+        float f = pow(1.-abs(normalize(vV).y), 3.);
+        vec3 c = mix(uCor, uLuz, .10 + .30*smoothstep(.45,.95,o) + .22*f);
+        float esp = smoothstep(.16,.0,d+.05*o); c = mix(c, vec3(.86,.94,.97), esp*.55);
+        float a = some*(.62+.2*f) + esp*.25*some; a *= mix(1., vB.z > 0. ? .16 : .55, uAbre); gl_FragColor = vec4(c, a);
+        #include <colorspace_fragment>
+      }` });
+  const g = new THREE.PlaneGeometry(26, 18, 1, 1); g.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(g, m); mesh.position.y = WL; mesh.renderOrder = 5; mesh.userData.u = u; return mesh;
+}
+
+/* ================= onde cada peça fica =================
+   p: posição · r: rotação · e: escala · cabo: caminho até a central (sem cabo = sem fio) */
+const CENTRAL = [-2.55, 1.42, -1.2];
+const NA_CENTRAL = [-2.55, 1.1, -1.16];
+function lugar(id, i, st) {
+  const dois = st.motores === 2, zM = (k) => (dois ? (k === 0 ? 0.6 : -0.6) : 0), eM = dois ? 0.74 : 1;
+  const noMotor = (k, x, y, z) => [x * eM - 0.12, y * eM + (dois ? 0.1 : 0), z * eM + zM(k)];
+  switch (id) {
+    case 'central': return { p: CENTRAL, r: [0, 0, 0], e: 0.66 };
+    case 'fumaca': return { p: [-3.45, 1.6, -1.22], r: [0.18, 0, 0], e: 0.42, cabo: [[-3.4, 1.42, -1.25], [-3.2, 1.1, -1.2], [-2.8, 1.0, -1.18]] };
+    case 'sirene': return { p: [-4.75, 1.56, -1.2], r: [0.1, 0, 0], e: 0.34, cabo: [[-4.6, 1.42, -1.26], [-3.6, 1.12, -1.2], [-2.9, 0.98, -1.16]] };
+    case 'alagamento': return { p: [-3.45, 0.22, 0.34], r: [0, -0.35, 0], e: 0.62, cabo: [[-3.8, 0.4, 0.2], [-3.7, 0.5, -0.5], [-3.1, 0.75, -1.02], [-2.7, 0.95, -1.12]] };
+    case 'rede': return { p: [-1.72, 1.48, -1.26], r: [0, 0, 0], e: 0.44, cabo: [[-1.74, 1.15, -1.26], [-2.0, 1.0, -1.2], [-2.35, 1.0, -1.16]] };
+    case 'bateria': return { p: [-3.94, 1.36, -0.66], r: [-0.28, 0.1, 0], e: 0.46, cabo: [[-3.9, 1.2, -0.95], [-3.4, 0.95, -1.12], [-2.8, 0.94, -1.14]] };
+    case 'vib': {
+      const k = dois ? (i < 2 ? i : 0) : 0, extra = dois ? i === 2 : i > 0;
+      return { p: extra ? noMotor(k, i === 2 && !dois ? 0.2 : 0.72, 1.35, 0) : noMotor(k, -1.36, 0.97, 0), r: [0, 0.35, 0], e: 0.36 };
+    }
+    case 'termica': {
+      const n = Math.max(1, st.terms), x = n === 1 ? -0.6 : mix(-1.55, 0.45, n === 1 ? 0.5 : i / (n - 1));
+      return { p: [x, 1.82, -0.78], r: [0, n === 1 ? 0.15 : mix(0.45, -0.3, i / (n - 1)), 0], e: n > 4 ? 0.4 : n > 2 ? 0.46 : 0.54 };
+    }
+    case 'camera': return [
+      { p: [-1.45, 3.9, 0.95], r: [0, -0.75, 0], e: 0.62 }, { p: [1.15, 3.86, 1.05], r: [0, 0.35, 0], e: 0.56 },
+      { p: [-4.75, 1.82, -0.78], r: [0, 0.35, 0], e: 0.48 }, { p: [1.9, 3.9, -0.4], r: [0, 1.2, 0], e: 0.56 }][i];
+  }
+}
+/* o cabo corre encostado no forro, nunca atrás dele */
+const naParede = ([x, y, z]) => [x, y, Math.max(z, -(wAt(x, lim(y / Dh(x), 0.02)) - 0.15))];
+const NOMES = { central: 'Central', fumaca: 'Fumaça', sirene: 'Sirene', alagamento: 'Alagamento', rede: 'Leitor NMEA', bateria: 'Consumo de bateria', vib: 'VIB', termica: 'Câmera térmica', camera: 'Câmera ao vivo' };
+const MAX = { central: 1, fumaca: 1, sirene: 1, alagamento: 1, rede: 1, bateria: 1, vib: 3, termica: 6, camera: 4 };
+/* pose de apresentação: inclinação e tamanho relativo quando a peça está em destaque */
+const POSE = { vib: { x: 0.62, dy: -0.5 }, termica: { x: -0.12, dy: 0.42, dz: -0.3, g: 0.95 }, camera: { x: 0.12, dy: 0.36, y: -0.5 }, alagamento: { x: 0.45, dy: -0.2, g: 0.95 }, fumaca: { x: 0.1 }, central: { x: 0.08, dy: 0.05 } };
+
+/* enquadramentos: a câmera calcula a distância para caber esta largura × altura */
+const QUADROS = {
+  fora: { a: [-0.35, 2.0, 0], l: 7.0, h: 3.3, th: 0.62, ph: 1.28 },
+  tudo: { a: [-0.35, 1.95, 0], l: 6.9, h: 3.2, th: 0.34, ph: 1.3 },
+  maquinas: { a: [-2.15, 1.15, -0.4], l: 3.55, h: 1.35, th: 0.1, ph: 1.31 },
+  central: { a: [-2.8, 1.2, -0.8], l: 1.9, h: 1.0, th: 0.06, ph: 1.36 },
+  motor: { a: [-0.5, 1.0, 0], l: 2.15, h: 1.2, th: 0.24, ph: 1.26 },
+  vib: { a: [-1.2, 1.05, 0], l: 1.45, h: 0.95, th: 0.2, ph: 1.22 },
+  termica: { a: [-0.55, 1.2, -0.3], l: 1.95, h: 1.15, th: 0.2, ph: 1.4 },
+  bateria: { a: [-4.0, 1.1, -0.6], l: 1.4, h: 0.9, th: 0.16, ph: 1.22 },
+  porao: { a: [-3.2, 0.7, 0], l: 1.5, h: 0.95, th: 0.12, ph: 1.16 },
+  camera: { a: [-0.1, 3.0, 0.2], l: 3.1, h: 1.7, th: -0.28, ph: 1.4 },
+};
+
 export function criarBarco(canvas, rotulosEl) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  renderer.setClearColor(0x000000, 0);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
-  const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true; controls.dampingFactor = 0.08;
-  controls.enableZoom = false; controls.enablePan = false;
-  controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.45;
-  controls.autoRotateSpeed = 0.55;
+  renderer.setClearColor(0, 0); renderer.autoClear = false;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(28, 1, 0.1, 120); scene.add(camera);
 
-  scene.add(new THREE.HemisphereLight('#DDE6F0', '#2B2F36', 1.25));
-  const sol = new THREE.DirectionalLight('#ffffff', 2.0); sol.position.set(-9, 16, 12); scene.add(sol);
-  const contra = new THREE.DirectionalLight('#B9C8E0', 0.55); contra.position.set(10, 6, -8); scene.add(contra);
-
-  const barco = new THREE.Group(); scene.add(barco);
-  const uL = U(), uC = U(), uFoco = U();
-  uC.uSweepMode.value = 1; uC.uSweep.value = 99;   // argila escondida até o cliente escolher o motor
-  uL.uSweepMode.value = 2; uL.uSweep.value = -99;  // planta começa apagada e se desenha
-
-  /* A · planta */
-  const LC = linhasCasco();
-  const linFina = new LineSegments2(segGeo(LC.fino), linhaMat(uL, COR.linhaFina, 1.1, 0.5));
-  const linForte = new LineSegments2(segGeo(LC.forte), linhaMat(uL, COR.branco, 2.0));
-  barco.add(linFina, linForte);
-  const matEq = linhaMat(uL, COR.branco, 1.4, 0.9);
-
-  /* B · argila */
-  const mArg = argilaMat(uC);
-  const mInt = argilaMat(uC, '#9C9EA2');
-  const argila = new THREE.Group();
-  argila.add(new THREE.Mesh(casca(0, 0), mArg), new THREE.Mesh(casca(0.09, 0.07), mInt), new THREE.Mesh(aroGeo(), mArg), new THREE.Mesh(convesGeo(1.3), mArg));
-  barco.add(argila);
-
-  const addPeca = (q, grupoArg, grupoLin, matArg = mArg) => {
-    const m = new THREE.Mesh(geoMesh(q), matArg); m.position.set(...q.p); if (q.r) m.rotation.set(...q.r); grupoArg.add(m);
-    const l = new LineSegments2(arestas(q), matEq); l.position.copy(m.position); l.rotation.copy(m.rotation); grupoLin.add(l);
-    return { m, l };
-  };
-  const fixArg = new THREE.Group(), fixLin = new THREE.Group();
-  argila.add(fixArg); barco.add(fixLin);
-  const porId = {};
-  for (const q of pecasFixas()) { const r = addPeca(q, fixArg, fixLin); (porId[q.id] ||= []).push(r); }
-
-  /* motores: 1 ou 2 */
-  const motores = [];
-  const mkMotor = () => {
-    const ga = new THREE.Group(), gl = new THREE.Group();
-    for (const q of pecasMotor()) addPeca(q, ga, gl);
-    argila.add(ga); barco.add(gl);
-    return { ga, gl };
-  };
-  motores.push(mkMotor(), mkMotor());
-
-  /* contorno verde = peça em foco (estilo B) */
-  const matVerde = linhaMat(uFoco, COR.verde, 2.4, 1, 'sbV');
-  const verdeSolido = new THREE.MeshBasicMaterial({ color: COR.verde });
-
-  /* ---------- opcionais (aparecem conforme o cliente escolhe) ---------- */
-  const opc = new THREE.Group(); barco.add(opc);
-  const mkSensor = (q, cor) => {
-    const g = new THREE.Group();
-    const m = new THREE.Mesh(geoMesh(q), argilaMat(uFoco, cor || '#33383E', 'sbS'));
-    if (q.r) m.rotation.set(...q.r);
-    const l = new LineSegments2(arestas(q), matVerde); l.rotation.copy(m.rotation);
-    const led = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), verdeSolido);
-    led.position.set(0, (q.t === 'box' ? q.s[1] : q.s[1]) / 2 + 0.04, 0);
-    g.add(m, l, led); g.position.set(...q.p); g.scale.setScalar(0.001); g.userData.alvo = 0; g.userData.led = led;
-    opc.add(g); return g;
-  };
-  const sens = {
-    sbat: mkSensor({ t: 'box', s: [0.34, 0.18, 0.22], p: V(-4.3, 1.34, -0.85) }),
-    rede: mkSensor({ t: 'box', s: [0.32, 0.2, 0.12], p: V(-2.2, 0.82, -1.36) }),
-    vib: [0, 1].map(() => mkSensor({ t: 'cil', s: [0.1, 0.07], p: V(0, 0, 0), r: [Math.PI / 2, 0, 0] }, '#1E2226')),
-    term: Array.from({ length: 6 }, () => mkSensor({ t: 'box', s: [0.18, 0.12, 0.18], p: V(0, 1.8, 0) }, '#D9DCDF')),
-    cam: Array.from({ length: 4 }, () => mkSensor({ t: 'cil', s: [0.1, 0.1], p: V(0, 0, 0) }, '#E9ECEF')),
-  };
-  /* cone de visão da térmica */
-  const coneGeo = new THREE.ConeGeometry(0.55, 1.1, 24, 1, true); coneGeo.translate(0, -0.55, 0);
-  const coneMat = new THREE.MeshBasicMaterial({ color: COR.verde, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false });
-  sens.term.forEach((g) => { const c = new THREE.Mesh(coneGeo, coneMat); c.position.y = -0.06; g.add(c); });
-
-  /* fluxo de dados até a central: pontos que correm por curvas */
-  const fluxos = [];
-  const pontoGeo = new THREE.SphereGeometry(0.028, 10, 8);
-  const mkFluxo = () => {
-    const pts = Array.from({ length: 3 }, () => { const s = new THREE.Mesh(pontoGeo, verdeSolido); s.visible = false; opc.add(s); return s; });
-    const f = { curva: null, pts, on: false, k: Math.random() }; fluxos.push(f); return f;
-  };
-  const curva = (a, b, alto = 0.5) => {
-    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
-    const M = A.clone().lerp(B, 0.5); M.y = Math.max(A.y, B.y) + alto;
-    return new THREE.QuadraticBezierCurve3(A, M, B);
-  };
-  const fxMotor = [mkFluxo(), mkFluxo()];
-  const fxBomba = mkFluxo(), fxBat = mkFluxo(), fxFum = mkFluxo();
-  fxBomba.curva = curva([-3.0, 0.6, -0.35], [CENTRAL[0], CENTRAL[1] - 0.3, CENTRAL[2] + 0.18], 0.3);
-  fxFum.curva = curva([-0.9, 1.84, 0.45], [CENTRAL[0], CENTRAL[1] + 0.3, CENTRAL[2] + 0.18], 0.05);
-  fxBat.curva = curva([-4.3, 1.4, -0.85], [CENTRAL[0] - 0.3, CENTRAL[1], CENTRAL[2] + 0.18], 0.3);
-  const fxVib = [mkFluxo(), mkFluxo()], fxTerm = mkFluxo();
-
-  /* água: linhas finas em volta do casco */
+  /* luz de estúdio: ambiente gerado com painéis, mais sol e contraluz */
   {
-    const a = [];
-    for (let i = -7; i <= 7; i++) { const z = i * 0.55; const half = 11 - Math.abs(i) * 0.6; a.push(-half, WL - 0.01, z, half, WL - 0.01, z); }
-    const agua = new LineSegments2(segGeo(a), linhaMat(U(), COR.nevoa, 1, 0.22, 'sbA'));
-    scene.add(agua);
+    const e = new THREE.Scene(), p = (c, i, s, pos) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...s), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(...pos); e.add(m); };
+    e.add(new THREE.Mesh(new THREE.SphereGeometry(40, 24, 16), new THREE.MeshBasicMaterial({ color: '#42586A', side: THREE.BackSide })));
+    p('#ffffff', 7, [16, 0.5, 10], [0, 16, 3]); p('#E8F2FF', 5, [0.5, 9, 12], [-18, 6, 8]); p('#FFF4E2', 4, [14, 7, 0.5], [6, 5, 20]); p('#9FC4DE', 2.4, [0.5, 8, 18], [20, 5, -4]); p('#0E2634', 1, [60, 0.5, 60], [0, -8, 0]);
+    const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(e, 0.03).texture; pm.dispose(); scene.environmentIntensity = 0.72;
   }
+  const luzes = [new THREE.DirectionalLight('#FFF6EA', 1.7), new THREE.DirectionalLight('#BFD6EA', 0.9), new THREE.HemisphereLight('#E6EEF5', '#3B4A55', 0.55)];
+  luzes[0].position.set(-5, 12, 11); luzes[1].position.set(9, 5, -9); luzes.forEach((l) => { l.layers.enableAll(); scene.add(l); });
 
-  /* ---------- estado ---------- */
-  const st = { modo: 'planta', rede: null, motores: 1, bateria: false, vibs: 0, terms: 0, cams: 0, foco: 'tudo' };
-  let sweep = X1 + 1, sweepAlvo = X1 + 1;
+  const barco = new THREE.Group(); scene.add(barco); construirBarco(barco);
+  const motores = [construirMotor()]; motores.push(motores[0].clone(true)); motores[1].userData.helice = motores[1].children[motores[0].children.indexOf(motores[0].userData.helice)]; motores.forEach((m) => barco.add(m));
+  const agua = construirAgua(); scene.add(agua);
 
-  function layoutMotores() {
-    const dois = st.motores === 2;
-    motores.forEach((mo, i) => {
-      const vis = i === 0 || dois;
-      const z = dois ? (i === 0 ? 0.62 : -0.62) : 0;
-      const s = dois ? 0.72 : 1;
-      for (const g of [mo.ga, mo.gl]) { g.visible = vis; g.position.set(-0.1, dois ? 0.12 : 0, z); g.scale.set(s, s, dois ? 0.66 : 1); }
-    });
-    /* VIB na lateral da reversora de cada motor */
-    sens.vib.forEach((g, i) => {
-      const z = dois ? (i === 0 ? 0.62 : -0.62) : 0;
-      g.position.set(-0.1 - 1.2 * (dois ? 0.72 : 1), 0.86 * (dois ? 0.72 : 1) + (dois ? 0.12 : 0), z + (dois ? 0.3 : 0.44) * (i === 0 ? 1 : -1));
-    });
-    fxMotor.forEach((f, i) => {
-      const z = dois ? (i === 0 ? 0.62 : -0.62) : 0;
-      f.curva = curva([0.2, 1.75, z], [CENTRAL[0] + 0.3, CENTRAL[1] + 0.25, CENTRAL[2] + 0.18], 0.25);
-    });
-    fxVib.forEach((f, i) => { f.curva = curva(sens.vib[i].position.toArray(), [CENTRAL[0] + 0.2, CENTRAL[1] - 0.2, CENTRAL[2] + 0.18], 0.4); });
+  const { fab, M } = criarEquipamentos();
+  const modelo = {}; const peca = (t) => (modelo[t] ||= fab[t]()).clone(true);
+
+  /* ---------- véu que escurece o barco enquanto a peça está em destaque ---------- */
+  const veu = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: '#0B1D28', transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false }));
+  veu.position.z = -20; veu.renderOrder = -10; veu.layers.set(2); camera.add(veu);
+  const halo = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), r = g.createRadialGradient(128, 128, 0, 128, 128, 128); r.addColorStop(0, 'rgba(206,226,238,.95)'); r.addColorStop(0.45, 'rgba(150,186,206,.5)'); r.addColorStop(1, 'rgba(110,150,175,0)'); g.fillStyle = r; g.fillRect(0, 0, 256, 256); const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false })); m.position.z = -19; m.renderOrder = -9; m.layers.set(2); camera.add(m); return m; })();
+
+  /* ---------- cabos com pulso até a central ---------- */
+  const mkCabo = () => {
+    const u = { uCresce: { value: 0 }, uT: uTempo, uForca: { value: 1 } };
+    const mat = new THREE.ShaderMaterial({ uniforms: u, transparent: true, vertexShader: 'varying vec2 vU; varying vec3 vN; void main(){ vU = uv; vN = normalize(normalMatrix*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: 'varying vec2 vU; varying vec3 vN; uniform float uCresce, uT; void main(){ if (vU.x > uCresce) discard; float p = fract(vU.x*1. - uT*.55); float g = smoothstep(.78,1.,p); vec3 c = vec3(.10,.12,.14)*(.6+.6*max(0.,vN.y)) ; c = mix(c, vec3(.56,.93,.38), g); gl_FragColor = vec4(c,1.);\n#include <colorspace_fragment>\n }' });
+    const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.visible = false; barco.add(m); m.userData.u = u; return m;
+  };
+  /* sem fio: pontos em arco */
+  const mPonto = new THREE.MeshBasicMaterial({ color: VERDE, toneMapped: false }), gPonto = new THREE.SphereGeometry(0.026, 10, 8);
+  const mkArco = () => { const g = new THREE.Group(); for (let i = 0; i < 4; i++) g.add(new THREE.Mesh(gPonto, mPonto)); g.visible = false; barco.add(g); return g; };
+  /* anel de "encaixou" */
+  const gAnel = new THREE.RingGeometry(0.86, 1, 56);
+  const aneis = Array.from({ length: 8 }, () => { const m = new THREE.Mesh(gAnel, new THREE.MeshBasicMaterial({ color: VERDE, transparent: true, opacity: 0, side: THREE.DoubleSide, depthTest: false, toneMapped: false })); m.renderOrder = 20; m.visible = false; m.userData.t = 9; scene.add(m); return m; });
+  const anel = (pos, raio = 0.5) => { const a = aneis.reduce((x, y) => (y.userData.t > x.userData.t ? y : x)); a.userData.t = 0; a.userData.r = raio; a.position.copy(pos); a.visible = true; };
+
+  /* ---------- vagas: cada equipamento possível no barco ---------- */
+  const vagas = [];
+  for (const id of Object.keys(MAX)) for (let i = 0; i < MAX[id]; i++) {
+    const g = id === 'rede' ? new THREE.Group() : peca(id);
+    if (id === 'rede') { g.add(peca('nmea'), peca('conversor')); }
+    g.visible = false; barco.add(g);
+    const v = { id, i, g, on: false, fase: 'fora', t: 0, espera: 0, cabo: null, arco: null, desde: -9 };
+    vagas.push(v);
   }
-  function layoutCameras() {
-    /* térmicas no teto da casa de máquinas, distribuídas ao longo dos motores */
-    const n = st.terms;
-    sens.term.forEach((g, i) => {
-      const xs = n <= 1 ? [-0.3] : Array.from({ length: n }, (_, k) => -1.5 + (2.4 * k) / (n - 1));
-      const z = st.motores === 2 ? (i % 2 ? -0.55 : 0.55) * (n > 1 ? 1 : 0) : 0;
-      g.position.set(xs[i] ?? -0.3, 1.82, z);
-      g.userData.alvo = i < n ? 1 : 0;
-    });
-    fxTerm.curva = curva([-0.3, 1.82, 0], [CENTRAL[0] + 0.3, CENTRAL[1] + 0.3, CENTRAL[2] + 0.18], 0.05);
-    /* câmeras de vigilância: cockpit, cabine, proa, casa de máquinas */
-    const lugares = [V(-4.2, 2.25, 0.9), V(2.9, 3.38, 0.6), V(4.6, 2.75, 0), V(-2.4, 1.86, 0.9)];
-    sens.cam.forEach((g, i) => { g.position.set(...lugares[i]); g.userData.alvo = i < st.cams ? 1 : 0; });
+  const st = { aberto: false, rede: 'nenhuma', motores: 1, kit: false, bateria: false, vibs: 0, terms: 0, cams: 0 };
+  let previa = null, foco = 'fora', agoraS = 0, mEntra2 = 0, camIdx = {};
+
+  function pose(v) {
+    const l = lugar(v.id, v.i, st); v.alvo = { p: V3(l.p), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...l.r, 'YXZ')), e: l.e }; return l;
+  }
+  function ligarCabo(v) {
+    const l = lugar(v.id, v.i, st);
+    if (v.id === 'central') return;
+    if (l.cabo) {
+      v.cabo ||= mkCabo(); const c = new THREE.CatmullRomCurve3([...l.cabo, NA_CENTRAL].map(naParede).map(V3), false, 'centripetal');
+      v.cabo.geometry.dispose(); v.cabo.geometry = new THREE.TubeGeometry(c, 60, 0.017, 7); v.cabo.userData.u.uCresce.value = 0; v.cabo.visible = true;
+    } else {
+      v.arco ||= mkArco(); const a = V3(l.p).add(new THREE.Vector3(0, v.id === 'vib' ? 0.36 : -0.12, 0)), b = V3(CENTRAL).add(new THREE.Vector3(0, 0.1, 0.12)), m = a.clone().lerp(b, 0.5); m.y = Math.max(a.y, b.y) + (v.id === 'camera' ? 0.1 : 0.25); m.z += 0.25;
+      v.curva = new THREE.QuadraticBezierCurve3(a, m, b); v.arco.visible = true;
+    }
+  }
+  function ligar(v, on, ordem, tot = 1) {
+    if (v.on === on) { if (on && v.fase === 'posta') { pose(v); v.reposiciona = true; if (v.arco || v.cabo) ligarCabo(v); } return; }
+    v.on = on;
+    if (on) { pose(v); v.fase = 'destaque'; v.t = 0; v.col = ordem; v.tot = tot; v.espera = PARADO ? 0 : ordem * 0.09; v.segura = tot > 1 ? 1.0 + ordem * 0.2 : previa === v.id ? 0.05 : 0.62; v.voo = 0.85; if (previa === v.id) previa = null; }
+    else { v.fase = 'saindo'; v.t = 0; if (v.cabo) v.cabo.visible = false; if (v.arco) v.arco.visible = false; }
   }
 
   function atualizar() {
-    const argilaOn = st.modo !== 'planta';
-    sweepAlvo = argilaOn ? X0 - 1.5 : X1 + 1.5;
-    uC.uCutX.value = argilaOn ? 1.2 : -999;
-    sens.sbat.userData.alvo = st.bateria ? 1 : 0;
-    sens.rede.userData.alvo = st.rede === 'nmea' || st.rede === 'can' ? 1 : 0;
-    sens.vib[0].userData.alvo = st.vibs >= 1 ? 1 : 0;
-    sens.vib[1].userData.alvo = st.vibs >= 2 && st.motores === 2 ? 1 : 0;
-    layoutCameras();
-    fxMotor.forEach((f, i) => { f.on = argilaOn && (st.rede === 'nmea' || st.rede === 'can') && (i === 0 || st.motores === 2); });
-    fxBomba.on = argilaOn; fxFum.on = argilaOn;
-    fxBat.on = argilaOn && st.bateria;
-    fxVib.forEach((f, i) => { f.on = argilaOn && sens.vib[i].userData.alvo > 0; });
-    fxTerm.on = argilaOn && st.terms > 0;
-    marcarRotulos();
-  }
-
-  /* ---------- rótulos HTML projetados ---------- */
-  const rotulos = [];
-  const rotulo = (txt, alvoFn, quando) => {
-    const el = document.createElement('div'); el.className = 'rot'; el.innerHTML = '<i></i><span>' + txt + '</span>';
-    rotulosEl.appendChild(el); const r = { el, alvoFn, quando }; rotulos.push(r); return r;
-  };
-  rotulo('CENTRAL', () => new THREE.Vector3(CENTRAL[0], CENTRAL[1] + 0.55, CENTRAL[2]), () => st.modo !== 'planta');
-  rotulo('BOMBA DE PORÃO', () => new THREE.Vector3(-3.0, 0.62, -0.35), () => st.modo !== 'planta' && st.foco === 'popa');
-  rotulo('ALAGAMENTO', () => new THREE.Vector3(-3.0, 1.08, -0.35), () => st.modo !== 'planta' && st.foco === 'popa');
-  rotulo('FUMAÇA', () => new THREE.Vector3(-0.9, 1.98, 0.45), () => st.modo !== 'planta' && st.foco !== 'cabine');
-  rotulo('BATERIA', () => new THREE.Vector3(-4.3, 1.55, -0.85), () => st.modo !== 'planta' && st.bateria);
-  rotulo('LEITOR DE REDE', () => new THREE.Vector3(-2.2, 1.0, -1.3), () => st.modo !== 'planta' && (st.rede === 'nmea' || st.rede === 'can'));
-  rotulo('VIB · REVERSORA', () => sens.vib[0].getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.2, 0)), () => st.modo !== 'planta' && st.vibs > 0);
-  rotulo('TÉRMICA', () => sens.term[0].getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.2, 0)), () => st.modo !== 'planta' && st.terms > 0);
-  rotulo('CÂMERA', () => sens.cam[0].getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.2, 0)), () => st.modo !== 'planta' && st.cams > 0);
-  rotulo('MOTOR', () => new THREE.Vector3(0.6, 2.0, st.motores === 2 ? 0.62 : 0), () => st.modo !== 'planta' && st.foco === 'motor');
-  /* no celular, só os rótulos do que o cliente escolheu: o resto vira ruído */
-  const ESSENCIAIS = ['BATERIA', 'VIB · REVERSORA', 'TÉRMICA', 'CÂMERA', 'CENTRAL'];
-  function marcarRotulos() { rotulos.forEach((r) => r.el.classList.toggle('on', !!r.quando() && (!compacto || ESSENCIAIS.includes(r.el.textContent)))); }
-  const vTmp = new THREE.Vector3();
-  function posRotulos(w, h) {
-    for (const r of rotulos) {
-      if (!r.el.classList.contains('on')) continue;
-      vTmp.copy(r.alvoFn()).project(camera);
-      const vis = vTmp.z < 1 && Math.abs(vTmp.x) < 1.05 && Math.abs(vTmp.y) < 1.05;
-      r.el.style.opacity = vis ? '' : '0';
-      r.el.style.transform = `translate(${(vTmp.x * 0.5 + 0.5) * w}px, ${(-vTmp.y * 0.5 + 0.5) * h}px)`;
+    const rede = st.rede === 'nmea' || st.rede === 'can';
+    const q = { central: +st.kit, fumaca: +st.kit, alagamento: +st.kit, sirene: +st.kit, rede: +(st.kit && rede), bateria: +st.bateria, vib: st.vibs, termica: st.terms, camera: st.cams };
+    const novas = vagas.filter((v) => !v.on && v.i < q[v.id]).length; let n = 0;
+    for (const v of vagas) {
+      const on = v.i < q[v.id];
+      if (v.id === 'rede') { v.g.children[0].visible = st.rede !== 'can'; v.g.children[1].visible = st.rede === 'can'; }
+      if (on && !v.on) ligar(v, true, n++, novas); else ligar(v, on, 0);
     }
   }
 
-  /* ---------- câmera: enquadramentos ---------- */
-  const QUADROS = {
-    tudo: { alvo: V(0.2, 1.5, 0), r: 21, th: 0.62, ph: 1.08 },
-    motor: { alvo: V(-1.2, 1.0, 0), r: 10.5, th: 0.28, ph: 1.16 },
-    popa: { alvo: V(-3.0, 1.0, -0.4), r: 8.6, th: 0.05, ph: 1.12 },
-    cabine: { alvo: V(0.4, 2.0, 0), r: 15, th: 0.95, ph: 0.95 },
-    proposta: { alvo: V(0.0, 1.4, 0), r: 19, th: 0.75, ph: 1.12 },
-  };
-  let anim = null;
-  function focar(nome, dur = 1.2) {
-    st.foco = nome; marcarRotulos();
-    const q = QUADROS[nome] || QUADROS.tudo;
-    const k = compacto ? (w / h < 1.2 ? 1.75 : 1.35) : 1;
-    const alvo = new THREE.Vector3(...q.alvo); if (compacto) alvo.y += 0.9;   // topo e HUD cobrem o alto do palco no celular
-    const fim = alvo.clone().add(new THREE.Vector3().setFromSphericalCoords(q.r * k, q.ph, q.th));
-    anim = { t0: performance.now(), dur: dur * 1000, cIni: camera.position.clone(), tIni: controls.target.clone(), cFim: fim, tFim: alvo };
+  /* ---------- rótulos ---------- */
+  const rot = vagas.map((v) => { const el = document.createElement('div'); el.className = 'rot'; el.innerHTML = '<i></i><span></span>'; rotulosEl.appendChild(el); return { v, el, txt: el.querySelector('span') }; });
+  const MOSTRA = { maquinas: ['central', 'fumaca', 'alagamento', 'rede', 'bateria', 'vib', 'termica', 'sirene'], central: ['central', 'fumaca', 'rede'], vib: ['vib'], motor: ['vib'], termica: ['termica'], bateria: ['bateria'], porao: ['alagamento'], camera: ['camera'], tudo: ['central', 'vib', 'termica', 'camera'] };
+  const vt = new THREE.Vector3();
+  function posRotulos() {
+    const lista = MOSTRA[foco] || [], postos = [];
+    for (const r of rot) {
+      const v = r.v; let ver = !previa && v.fase === 'posta' && (agoraS - v.desde < 2.4 || (lista.includes(v.id) && v.i === 0));
+      if (ver) {
+        v.g.getWorldPosition(vt); if (v.id === 'vib') vt.y += 0.36; else if (v.id === 'termica' || v.id === 'camera') vt.y -= 0.1; else vt.y += v.alvo.e * 0.45;
+        vt.project(camera); const x = (vt.x * 0.5 + 0.5) * w, y = (-vt.y * 0.5 + 0.5) * h;
+        const lg = (NOMES[v.id].length * 7 + 26), esq = x + lg + 14 > w;
+        const cx = esq ? x - lg : x, choca = postos.some((p) => Math.abs(p.y - y) < 26 && cx < p.x + p.l && cx + lg > p.x);
+        if (x < 6 || x > w - 6 || y < 34 || y > h - 6 || choca) ver = false;
+        else { postos.push({ x: cx, y, l: lg }); r.el.classList.toggle('esq', esq); r.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; const n = vagas.filter((o) => o.id === v.id && o.on).length; const t = (v.id === 'rede' && st.rede === 'can' ? 'Conversor J1939' : NOMES[v.id]) + (n > 1 && !(agoraS - v.desde < 2.4 && v.i) ? ' ×' + n : ''); if (r.txt.textContent !== t) r.txt.textContent = t; }
+      }
+      r.el.classList.toggle('on', ver);
+    }
   }
-  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
-  /* ---------- loop ---------- */
-  let compacto = false, w = 1, h = 1, rodando = true, ultimo = performance.now();
+  /* ---------- câmera com amortecimento: nunca corta, sempre desliza ---------- */
+  const cam = { a: new THREE.Vector3(-0.35, 2.2, 0), r: 34, th: -0.5, ph: 1.15, vA: new THREE.Vector3(), vr: 0, vth: 0, vph: 0 };
+  let gira = 0, sobe = 0, auto = 0, w = 1, h = 1, margemB = 0;
+  const alvoCam = () => {
+    const q = QUADROS[foco] || QUADROS.tudo, t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), hu = h - margemB;
+    const r = Math.max(q.l / ((w / h) * t), (q.h * 1.12) / (t * (hu / h))) * (w / h < 1 ? 0.96 : 1.04);
+    return { a: q.a, r, th: q.th + gira + auto, ph: lim(q.ph + sobe, 0.7, 1.5) };
+  };
+  const mola = (x, v, alvo, k, dt) => { const e = Math.exp(-k * dt), d = x - alvo, j = (v + k * d) * dt; return [alvo + (d + j) * e, (v - k * j) * e]; };
+  function moverCamera(dt) {
+    const q = alvoCam(), k = PARADO ? 30 : 3.6;
+    for (const [i, c] of ['x', 'y', 'z'].entries()) [cam.a[c], cam.vA[c]] = mola(cam.a[c], cam.vA[c], q.a[i], k, dt);
+    [cam.r, cam.vr] = mola(cam.r, cam.vr, q.r, k, dt); [cam.th, cam.vth] = mola(cam.th, cam.vth, q.th, k + 1, dt); [cam.ph, cam.vph] = mola(cam.ph, cam.vph, q.ph, k + 1, dt);
+    camera.position.setFromSphericalCoords(cam.r, cam.ph, cam.th).add(cam.a); camera.lookAt(cam.a); camera.updateMatrixWorld();
+  }
+  /* arrastar gira; no celular o gesto vertical continua rolando a página */
+  canvas.style.touchAction = 'pan-y';
+  let pega = null, giroPrevia = 0;
+  canvas.addEventListener('pointerdown', (e) => { pega = { x: e.clientX, y: e.clientY }; try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ok */ } });
+  canvas.addEventListener('pointermove', (e) => { if (!pega) return; const dx = e.clientX - pega.x, dy = e.clientY - pega.y; pega = { x: e.clientX, y: e.clientY }; if (previa) giroPrevia += dx * 0.012; else { gira = lim(gira - dx * 0.007, -2.6, 2.6); sobe = lim(sobe - dy * 0.004, -0.5, 0.25); } });
+  for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => { pega = null; });
+
+  /* ---------- destaque: peça grande na frente da câmera ---------- */
+  const qx = new THREE.Quaternion(), ex = new THREE.Euler(), mInv = new THREE.Matrix4(), mW = new THREE.Matrix4();
+  function poseDestaque(id, giro, out, col = 0, tot = 1) {
+    const P = POSE[id] || {}, d = 5, vh = 2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), vw = vh * (w / h), util = (h - margemB) / h;
+    const cel = (vw * 0.94) / tot, e = Math.min(vh * util * 0.56, vw * 0.5, tot > 1 ? cel * 0.86 : 99) * (P.g || 0.9);
+    ex.set(0.1 + (P.x || 0), (P.y || 0) + giro, 0, 'XYZ'); qx.setFromEuler(ex);
+    out.q.copy(camera.quaternion).multiply(qx); out.e = e;
+    out.p.set((col - (tot - 1) / 2) * cel, (P.dy || 0) * e + (vh * (1 - util)) / 2, (P.dz || 0) * e).add(new THREE.Vector3(0, 0, -d)).applyMatrix4(camera.matrixWorld);
+    halo.position.y = ((vh * (1 - util)) / 2 / d) * 19; halo.scale.set((e / d) * 19 * (tot > 1 ? tot * 1.5 : 2.5), (e / d) * 19 * 2.5, 1);
+    return out;
+  }
+  const camada = (g, n) => g.traverse((o) => o.layers.set(n));
+  const D = { p: new THREE.Vector3(), q: new THREE.Quaternion(), e: 1 }, W = { p: new THREE.Vector3(), q: new THREE.Quaternion(), e: 1 };
+  const vitrine = {}; let vitA = 0, vitId = null;
+  function aplicar(g, p, q, e) { mW.compose(p, q, vt.set(e, e, e)).premultiply(mInv); mW.decompose(g.position, g.quaternion, g.scale); }
+
+  /* ---------- laço ---------- */
+  let pronto = false, abre = 0, visivel = true, ult = performance.now(), destaqueA = 0, lento = 0, dpr = 1, quadro = 0;
   function tamanho() {
-    const r = canvas.getBoundingClientRect(); w = Math.max(1, r.width); h = Math.max(1, r.height);
-    compacto = w < 700;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compacto ? 2 : 1.75));
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h; camera.updateProjectionMatrix();
-    todasLinhas.forEach((m) => m.resolution.set(w, h));
-    if (typeof marcarRotulos === 'function') marcarRotulos();
+    const r = canvas.getBoundingClientRect(); if (!r.width || !r.height || (r.width === w && r.height === h)) return;
+    w = r.width; h = r.height; dpr = Math.min(window.devicePixelRatio || 1, w < 700 ? 2 : 1.75);
+    renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    if (pronto) { passo(0.0001); desenhar(); }   // mudar o tamanho limpa a tela: redesenha no mesmo quadro
   }
-  new ResizeObserver(tamanho).observe(canvas);
-  tamanho();
-  const ini = QUADROS.tudo;
-  controls.target.set(...ini.alvo);
-  camera.position.copy(new THREE.Vector3(...ini.alvo).add(new THREE.Vector3().setFromSphericalCoords(ini.r * 1.35, ini.ph - 0.25, ini.th - 0.9)));
-  focar('tudo', 2.6);
-  new IntersectionObserver(([e]) => { rodando = e.isIntersecting; if (rodando) { ultimo = performance.now(); requestAnimationFrame(loop); } }).observe(canvas);
+  new ResizeObserver(tamanho).observe(canvas); tamanho();
+  new IntersectionObserver(([e]) => { const antes = visivel; visivel = e.isIntersecting; if (visivel && !antes) { ult = performance.now(); requestAnimationFrame(laco); } }).observe(canvas);
 
-  /* desenho inicial da planta: as linhas varrem da popa à proa */
-  let desenho = 0;
-  function loop(agora) {
-    if (!rodando) return;
-    const dt = Math.min(0.05, (agora - ultimo) / 1000); ultimo = agora;
-    desenho = Math.min(1, desenho + dt / 2.2);
-    if (desenho < 1) { uL.uSweepMode.value = 2; uL.uSweep.value = X0 - 1 + (X1 - X0 + 2) * ease(desenho); }
-    else {
-      /* troca A → B com a mesma frente de varredura, como no vídeo */
-      sweep += (sweepAlvo - sweep) * Math.min(1, dt * 2.4);
-      uC.uSweepMode.value = 1; uC.uSweep.value = sweep;
-      uL.uSweepMode.value = 2; uL.uSweep.value = sweep;
+  function passo(dt) {
+    agoraS += dt; uTempo.value = agoraS;
+    /* abrir e fechar o casco */
+    const alvo = st.aberto ? 1 : 0; abre = PARADO ? alvo : abre + Math.sign(alvo - abre) * Math.min(Math.abs(alvo - abre), dt / 1.25);
+    uCorte.value = mix(CORTE_A - 0.02, CORTE_B, vaivem(abre)); uBrilho.value = Math.sin(Math.PI * abre) * 1.6 + abre * 0.1; agua.userData.u.uAbre.value = suave(abre);
+    /* balanço leve */
+    if (!PARADO) { barco.position.y = Math.sin(agoraS * 0.9) * 0.025; barco.rotation.x = Math.sin(agoraS * 0.7) * 0.008; barco.rotation.z = Math.sin(agoraS * 0.55 + 1) * 0.005; }
+    auto = (foco === 'fora' || foco === 'tudo') && !PARADO ? Math.sin(agoraS * 0.22) * 0.2 : auto * Math.exp(-3 * dt);
+    if (!pega) { gira *= Math.exp(-dt * 0.25); }
+    moverCamera(dt); barco.updateMatrixWorld(); mInv.copy(barco.matrixWorld).invert();
+
+    /* 1 ou 2 motores: o segundo entra deslizando */
+    mEntra2 += ((st.motores === 2 ? 1 : 0) - mEntra2) * (1 - Math.exp(-5 * dt));
+    motores.forEach((m, i) => { const s = mix(1, 0.74, mEntra2); m.scale.setScalar(i ? 0.74 : s); m.position.set(-0.12, mix(0, 0.1, mEntra2), i ? mix(-2.0, -0.6, mEntra2) : mix(0, 0.6, mEntra2)); m.visible = i === 0 || mEntra2 > 0.06; m.userData.helice.rotation.x += dt * 1.6; });
+    uTermo.value += ((foco === 'termica' && vagas.some((v) => v.id === 'termica' && v.fase === 'posta') ? 1 : 0) - uTermo.value) * (1 - Math.exp(-3 * dt));
+    M.domo.emissiveIntensity = 0.35 + 0.35 * Math.max(0, Math.sin(agoraS * 2.2)); M.led.color.set(VERDE).multiplyScalar(0.8 + 0.5 * Math.abs(Math.sin(agoraS * 2)));
+
+    let emDestaque = 0;
+    for (const v of vagas) {
+      if (v.fase === 'fora') continue;
+      if (v.espera > 0) { v.espera -= dt; continue; }
+      v.t += dt;
+      if (v.fase === 'destaque') {
+        if (PARADO) { v.t = 99; }
+        const fim = v.segura + v.voo, a = sai(v.t / 0.35), p = vaivem((v.t - v.segura) / v.voo);
+        poseDestaque(v.id, mix(-0.9, 0.35, sai(v.t / (v.segura + 0.3))), D, v.col, v.tot);
+        W.p.copy(v.alvo.p).applyMatrix4(barco.matrixWorld); W.q.copy(barco.quaternion).multiply(v.alvo.q);
+        const e = Math.exp(mix(Math.log(D.e * mix(0.5, 1, a)), Math.log(v.alvo.e), p));
+        D.p.lerp(W.p, p); D.p.y += Math.sin(p * Math.PI) * 0.25; D.q.slerp(W.q, p);
+        if (!v.g.visible) { v.g.visible = true; camada(v.g, 1); }
+        if (p > 0.9 && v.g.children[0].layers.mask !== 1) camada(v.g, 0);
+        aplicar(v.g, D.p, D.q, e); emDestaque = Math.max(emDestaque, a * (1 - suave((v.t - v.segura) / (v.voo * 0.7))));
+        if (v.t >= fim) { v.fase = 'posta'; v.desde = agoraS; v.t = 0; camada(v.g, 0); v.g.position.copy(v.alvo.p); v.g.quaternion.copy(v.alvo.q); v.g.scale.setScalar(v.alvo.e); v.g.getWorldPosition(vt); if (v.id === 'termica' || v.id === 'camera') vt.y -= v.alvo.e * 0.5; if (v.id === 'vib') vt.y += 0.18; anel(vt, v.alvo.e * 0.75); ligarCabo(v); }
+      } else if (v.fase === 'posta') {
+        if (v.reposiciona) { const k = 1 - Math.exp(-7 * dt); v.g.position.lerp(v.alvo.p, k); v.g.quaternion.slerp(v.alvo.q, k); v.g.scale.setScalar(mix(v.g.scale.x, v.alvo.e, k)); if (v.g.position.distanceTo(v.alvo.p) < 0.002) v.reposiciona = false; }
+        if (v.cabo) { const u = v.cabo.userData.u.uCresce; u.value = Math.min(1, u.value + dt * 1.6); }
+        if (v.arco) v.arco.children.forEach((s, i) => { const u = (agoraS * 0.45 + i / 4 + v.i * 0.13) % 1; v.curva.getPoint(u, s.position); s.scale.setScalar(Math.sin(u * Math.PI) * Math.min(1, v.t * 2)); });
+        if (v.id === 'vib' && foco === 'vib' && Math.floor(v.t / 1.3) !== Math.floor((v.t - dt) / 1.3)) { v.g.getWorldPosition(vt); anel(vt, 0.34); }
+      } else if (v.fase === 'saindo') { const k = 1 - sai(v.t / 0.28); v.g.scale.setScalar(Math.max(0.001, (v.alvo?.e || 1) * k)); if (v.t > 0.28) { v.fase = 'fora'; v.g.visible = false; } }
     }
-    if (anim) {
-      const k = Math.min(1, (agora - anim.t0) / anim.dur), e = ease(k);
-      camera.position.lerpVectors(anim.cIni, anim.cFim, e); controls.target.lerpVectors(anim.tIni, anim.tFim, e);
-      if (k >= 1) anim = null;
-    }
-    controls.autoRotate = !anim && (st.foco === 'tudo' || st.foco === 'proposta');
-    controls.update();
-    /* sensores entram com mola */
-    for (const g of opc.children) {
-      if (g.userData.alvo === undefined) continue;
-      const s = g.scale.x, alvo = g.userData.alvo ? 1 : 0.001;
-      const ns = s + (alvo - s) * Math.min(1, dt * 7);
-      g.scale.setScalar(ns); g.visible = ns > 0.01;
-      if (g.userData.led) g.userData.led.scale.setScalar(0.8 + 0.4 * Math.abs(Math.sin(agora / 380)));
-    }
-    coneMat.opacity = st.terms > 0 && st.modo !== 'planta' ? 0.06 + 0.03 * Math.sin(agora / 500) : 0;
-    for (const f of fluxos) {
-      f.pts.forEach((p, i) => {
-        p.visible = f.on && !!f.curva;
-        if (!p.visible) return;
-        const u = (agora / 1600 + f.k + i / f.pts.length) % 1;
-        f.curva.getPoint(u, p.position);
-        p.scale.setScalar(0.4 + 0.8 * Math.sin(u * Math.PI));
-      });
-    }
-    renderer.render(scene, camera);
-    posRotulos(w, h);
-    requestAnimationFrame(loop);
+    /* prévia: a peça fica girando até o cliente decidir */
+    if (previa && previa !== vitId) { if (vitId) vitrine[vitId].visible = false; vitId = previa; vitrine[vitId] ||= (() => { const g = peca(vitId === 'rede' ? 'nmea' : vitId); barco.add(g); camada(g, 1); return g; })(); vitrine[vitId].visible = true; giroPrevia = -0.5; vitA = Math.min(vitA, 0.2); }
+    vitA += ((previa ? 1 : 0) - vitA) * (1 - Math.exp(-(previa ? 7 : 12) * dt));
+    if (vitId) { if (!pega) giroPrevia += dt * 0.55 * (PARADO ? 0 : 1); const g = vitrine[vitId]; if (vitA < 0.03 && !previa) { g.visible = false; vitId = null; } else { poseDestaque(vitId, Math.sin(giroPrevia) * 0.75, D); aplicar(g, D.p, D.q, D.e * vitA); emDestaque = Math.max(emDestaque, vitA); } }
+    destaqueA += (emDestaque - destaqueA) * (1 - Math.exp(-12 * dt)); veu.material.opacity = destaqueA * 0.66; halo.material.opacity = destaqueA * 0.62;
+
+    for (const a of aneis) { a.userData.t += dt; const k = a.userData.t / 0.9; if (k > 1) { a.visible = false; continue; } a.quaternion.copy(camera.quaternion); a.scale.setScalar(a.userData.r * (0.35 + 1.1 * sai(k))); a.material.opacity = (1 - k) * 0.9; }
   }
-  layoutMotores(); atualizar();
-  requestAnimationFrame(loop);
+  function desenhar() {
+    renderer.clear(); camera.layers.set(0); renderer.render(scene, camera);
+    if (destaqueA > 0.004 || vagas.some((v) => v.fase === 'destaque')) { camera.layers.set(2); renderer.render(scene, camera); renderer.clearDepth(); camera.layers.set(1); renderer.render(scene, camera); camera.layers.set(0); }
+    posRotulos();
+  }
+  function laco(t) {
+    if (!visivel) return;
+    const bruto = (t - ult) / 1000; ult = t; const dt = lim(bruto, 0, 0.05);
+    /* aparelho lento: baixa a resolução em vez de engasgar */
+    if (++quadro > 40 && bruto < 0.2) { lento = lento * 0.95 + bruto * 0.05; if (lento > 0.03 && dpr > 1) { dpr = Math.max(1, dpr - 0.35); renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); lento = 0.016; quadro = 0; } }
+    passo(dt); desenhar(); requestAnimationFrame(laco);
+  }
+  atualizar(); pronto = true; requestAnimationFrame(laco);
 
   return {
-    set(p) { Object.assign(st, p); if ('motores' in p) layoutMotores(); atualizar(); },
-    focar,
-    get estado() { return { ...st }; },
+    set(p) { Object.assign(st, p); atualizar(); },
+    focar(q, opc = {}) { if (q !== foco) { gira = 0; sobe = 0; } foco = q; if (opc.margemB !== undefined) margemB = opc.margemB; },
+    previa(id) { previa = id; },
+    margem(px) { margemB = px; },
+    /* adianta o tempo (usado para gerar imagens e testes) */
+    avancar(s) { for (let i = 0; i < s * 60; i++) passo(1 / 60); desenhar(); },
+    get estado() { return { ...st, foco, previa }; },
   };
 }
